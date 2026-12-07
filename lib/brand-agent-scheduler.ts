@@ -74,12 +74,6 @@ export async function processBrandAgentSchedules(db: D1Database, options: Schedu
     const publicationCutoff = new Date(now + 15 * 60_000).toISOString();
     await db.prepare("UPDATE autopilot_slots SET status = 'skipped', last_error = 'Fecha vencida; no se publicará contenido atrasado.', updated_at = ? WHERE status IN ('pending', 'failed', 'processing') AND scheduled_at <= ?")
       .bind(now, publicationCutoff).run();
-    // One-time recovery for future slots that failed before the Instagram-style fallback fix.
-    // Updating updated_at makes this idempotent: recovered rows no longer match the recovery cutoff.
-    await db.prepare(`UPDATE autopilot_slots
-      SET status = 'pending', attempts = 0, claim_id = NULL, last_error = NULL, updated_at = ?
-      WHERE status = 'failed' AND post_id IS NULL AND scheduled_at > ? AND updated_at < ?`)
-      .bind(now, publicationCutoff, Date.parse("2026-11-10T06:17:40.000Z")).run();
     // Recover rows that exhausted their retry budget while the API credit balance was empty
     // before the provider-specific error code was available.
     await db.prepare(`UPDATE autopilot_slots
