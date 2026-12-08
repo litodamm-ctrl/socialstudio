@@ -24,3 +24,5 @@
 /* Keep status notices clear of the drawer save controls. */
 .toast-message{bottom:auto;top:78px}
 @media(max-width:560px){.toast-message{top:68px;bottom:auto}}
+.install-app-button{display:inline-flex;align-items:center;gap:6px;height:31px;border:1px solid #cfe0d5;border-radius:8px;background:#f1f7f3;padding:0 11px;color:#1f5e4b;font-size:11px;font-weight:680}.install-app-button:hover{background:#e6f1ea;border-color:#a8c8b5}
+@media(max-width:560px){.install-app-button{padding:0 8px;font-size:0}.install-app-button svg{width:17px;height:17px}}

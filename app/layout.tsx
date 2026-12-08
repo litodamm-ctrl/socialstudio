@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,10 +7,17 @@ export const metadata: Metadata = {
   other: {
     "codex-preview": "development",
   },
+  applicationName: "Social Studio",
+  appleWebApp: { capable: true, title: "Social Studio", statusBarStyle: "default" },
   icons: {
-    icon: "/favicon.svg",
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }, { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
     shortcut: "/favicon.svg",
+    apple: "/icons/apple-touch-icon.png",
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#165b4a",
 };
 
 export default function RootLayout({
