@@ -144,6 +144,17 @@ function statusLabel(status: Post["status"]) {
 
 export default function Home() {
   const [section, setSection] = useState("calendar");
+  const [supervisorBadge, setSupervisorBadge] = useState({ errors: 0, pendingActions: 0 });
+  // Aviso en el menú: alertas graves y acciones del jefe esperando confirmación.
+  useEffect(() => {
+    const refresh = () => fetch("/api/supervisor?alerts=1", { cache: "no-store" })
+      .then(response => response.ok ? response.json() as Promise<{ errors: number; pendingActions: number }> : null)
+      .then(result => { if (result) setSupervisorBadge({ errors: result.errors, pendingActions: result.pendingActions }); })
+      .catch(() => {});
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5 * 60_000);
+    return () => clearInterval(timer);
+  }, [section]);
   useEffect(() => { const requested = new URLSearchParams(window.location.search).get("section"); if (requested === "seo" || requested === "supervisor") setSection(requested); }, []);
   const [brands, setBrands] = useState<Brand[]>(defaultBrands.map((item, index) => ({ id: `seed-${index}`, ...item, active: true, essence: "", websiteUrl: "", websiteUrls: [], driveFolderUrl: "", driveConnected: false, instagramStyle: true, autoSchedule: false, autoCrosspost: false, postingDays: [0, 1, 2, 3, 4, 5, 6], preferredTime: "18:00", storyTime: "09:00", autoStories: true, automationStatus: null })));
   const [archivedBrands, setArchivedBrands] = useState<Brand[]>([]);
@@ -853,7 +864,7 @@ export default function Home() {
         <nav className="primary-nav" aria-label="Navegación principal">
           {navItems.map(({ label, icon: Icon }) => (
             <button key={label} className={`nav-item ${SECTION_BY_LABEL[label] === section ? "nav-active" : ""}`} onClick={() => { const next = SECTION_BY_LABEL[label]; if (next) { setSection(next); setMobileMenu(false); const url = new URL(window.location.href); if (next === "calendar") url.searchParams.delete("section"); else url.searchParams.set("section", next); window.history.replaceState(null, "", url); } else if (label === "Publicaciones") { setPostsOpen(true); setMobileMenu(false); } else setToast("Esta sección estará disponible en la siguiente etapa."); }}>
-              <Icon size={18} strokeWidth={1.9} /><span>{label}</span>{label === "Publicaciones" && <span className="nav-count">{posts.length}</span>}
+              <Icon size={18} strokeWidth={1.9} /><span>{label}</span>{label === "Publicaciones" && <span className="nav-count">{posts.length}</span>}{label === "Jefe de agentes" && supervisorBadge.errors + supervisorBadge.pendingActions > 0 && <span className={`nav-count ${supervisorBadge.errors ? "nav-count-alert" : "nav-count-pending"}`} title={`${supervisorBadge.errors} alerta(s) graves · ${supervisorBadge.pendingActions} acción(es) por confirmar`}>{supervisorBadge.errors + supervisorBadge.pendingActions}</span>}
             </button>
           ))}
         </nav>
