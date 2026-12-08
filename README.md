@@ -50,6 +50,16 @@ La pantalla de marca muestra fechas, progreso y errores. Historias automáticas:
 
 Las referencias se rotan por fecha: hasta 100 archivos adjuntos y 300 archivos de la carpeta directa de Drive (sin subcarpetas). Se usan JPG/PNG/WebP, PDF, texto y documentos compatibles; los videos no se analizan. Los textos recientes ayudan a variar los temas. Las instrucciones limitan datos inventados y promociones vencidas, pero la calidad factual de IA requiere materiales actualizados; no hay verificación humana obligatoria.
 
+## Calidad de los creativos
+
+La IA genera solo la fotografía, sin texto ni logo. El titular, el mensaje, la llamada a la acción y la marca se superponen después con tipografía real (`lib/creative-overlay.ts`), en una de cuatro plantillas: texto abajo, texto arriba, franja con el color de la marca o foto limpia. El color sale del color de la marca; la tipografía (serif o sans) se elige en la primera generación y queda fija por marca en la tabla `brand_creative_style`.
+
+Si en Recursos de marca o Drive hay un archivo cuyo nombre contiene "logo" y tiene fondo transparente (PNG o WebP), se usa ese archivo tal cual. Un logo sin transparencia no se pega: se escribe el nombre de la marca.
+
+Cada fecha y formato recibe una dirección de arte distinta (`lib/creative-direction.ts`): ángulo de contenido, encuadre, luz y plantilla. Así el calendario no repite la misma composición.
+
+La imagen se pide a mayor resolución que el lienzo final (1536x1536 para feed, 1152x2048 para historias) y calidad `high`, y se reduce a 1080 px. Esto cuesta más por imagen que la configuración anterior; ajusta `CREATIVE_IMAGE_QUALITY` (`low`, `medium`, `high`, `auto`) para controlarlo. Si el proveedor rechaza el tamaño, se reintenta una vez con el tamaño anterior.
+
 Crear con agente inicia `creative-background`, guarda el resultado en D1 y la pantalla consulta el progreso. Esto evita peticiones síncronas largas. Las tareas internas exigen CRON_SECRET; nunca uses un nombre NEXT_PUBLIC_ para secretos.
 
 Las funciones programadas solo corren en producción. Las funciones de segundo plano deben estar disponibles en tu plan: los planes actuales basados en créditos, incluido Free, las admiten; los planes antiguos pueden tener condiciones distintas. Las ejecuciones consumen créditos/recursos, no se promete funcionamiento ilimitado gratuito.
