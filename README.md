@@ -50,6 +50,16 @@ La pantalla de marca muestra fechas, progreso y errores. Historias automáticas:
 
 Las referencias se rotan por fecha: hasta 100 archivos adjuntos y 300 archivos de la carpeta directa de Drive (sin subcarpetas). Se usan JPG/PNG/WebP, PDF, texto y documentos compatibles; los videos no se analizan. Los textos recientes ayudan a variar los temas. Las instrucciones limitan datos inventados y promociones vencidas, pero la calidad factual de IA requiere materiales actualizados; no hay verificación humana obligatoria.
 
+## App instalable
+
+Social Studio se puede instalar como app en el PC desde Chrome o Edge: aparece el botón "Instalar app" en la barra superior, o el icono de instalar en la barra de direcciones. Usa `app/manifest.ts`, los iconos de `public/icons/` y un service worker mínimo (`public/sw.js`) que solo muestra `offline.html` sin conexión; no guarda datos ni respuestas de la API. Esos archivos son públicos en `proxy.ts` porque el navegador los pide sin sesión.
+
+## Jefe de agentes
+
+La sección "Jefe de agentes" supervisa a todos los agentes (creativo, piloto automático, publicadores de Instagram, Facebook y TikTok, y renovación de calendario) para todas las marcas activas, tengan o no cuentas vinculadas. `lib/supervisor.ts` arma el informe de estado desde la base de datos: piezas por generar y con error, hasta qué fecha hay contenido listo, días sin contenido en las próximas dos semanas, publicaciones de los últimos 7 días, piezas atascadas y accesos por vencer. El informe y las alertas se calculan sin IA.
+
+Las preguntas se responden en la función `supervisor-background` con el informe del momento y las últimas seis preguntas como contexto; se guardan en la tabla `supervisor_jobs`. Cada pregunta usa créditos de IA. El modelo se puede cambiar con `SUPERVISOR_AGENT_MODEL`. El jefe solo informa: no cambia datos ni da órdenes a los otros agentes.
+
 ## Calidad de los creativos
 
 La IA genera solo la fotografía, sin texto ni logo. El titular, el mensaje, la llamada a la acción y la marca se superponen después con tipografía real (`lib/creative-overlay.ts`), en una de cuatro plantillas: texto abajo, texto arriba, franja con el color de la marca o foto limpia. El color sale del color de la marca; la tipografía (serif o sans) se elige en la primera generación y queda fija por marca en la tabla `brand_creative_style`.
