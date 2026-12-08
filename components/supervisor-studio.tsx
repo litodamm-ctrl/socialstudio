@@ -1,19 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Bot, CheckCircle2, Info, RefreshCw, Send, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Check, CheckCircle2, Info, RefreshCw, Send, Sunrise, Trash2, X, XCircle, Zap } from "lucide-react";
 import type { BrandReport, ProductionSnapshot, SupervisorAlert } from "@/lib/supervisor";
 import styles from "./supervisor-studio.module.css";
 
-type Turn = { id: string; question: string; status: string; answer: string | null; error: string | null; created_at: number };
-type Data = { snapshot: ProductionSnapshot; history: Turn[] };
+type Action = { id: string; type: string; summary: string; cost: string | null; status: string; result: string | null };
+type Turn = { id: string; question: string; status: string; answer: string | null; error: string | null; kind?: string; created_at: number; actions?: Action[] };
+type Settings = { dailyReport: boolean; autoRepair: boolean };
+type Data = { snapshot: ProductionSnapshot; history: Turn[]; settings?: Settings };
 
 const SUGGESTIONS = [
+  "Haz una revisión completa y propón arreglos",
   "¿Cómo va la producción de todas las marcas?",
-  "¿Hasta qué fecha hay contenido listo por marca?",
-  "¿Qué falló esta semana y qué hago?",
-  "¿Qué marcas no está atendiendo el piloto y por qué?",
+  "¿Qué falló esta semana? Propón cómo resolverlo",
+  "Rellena los huecos de las próximas dos semanas",
+  "¿Qué se publica mañana en cada marca?",
 ];
+const ACTION_STATUS: Record<string, string> = {
+  executed: "Hecho", dismissed: "Descartada", failed: "No se pudo", expired: "Venció", executing: "Ejecutando…",
+};
 
 const dayLabel = (date: string | null) => date
   ? new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00Z`))
@@ -52,6 +58,28 @@ function AlertIcon({ level }: { level: SupervisorAlert["level"] }) {
   return <Info size={16} />;
 }
 
+function ActionCard({ action, busy, onDecide }: { action: Action; busy: boolean; onDecide: (decision: "confirm" | "dismiss") => void }) {
+  const tone = action.status === "executed" ? styles.actionDone : action.status === "failed" ? styles.actionFailed : action.status === "proposed" ? styles.actionOpen : styles.actionClosed;
+  return (
+    <div className={`${styles.action} ${tone}`}>
+      <div className={styles.actionBody}>
+        <Zap size={14} />
+        <div>
+          <strong>{action.summary}</strong>
+          {action.cost && action.status === "proposed" && <small>{action.cost}</small>}
+          {action.result && <small className={styles.actionResult}>{action.result}</small>}
+        </div>
+      </div>
+      {action.status === "proposed"
+        ? <div className={styles.actionButtons}>
+            <button className="primary-button" disabled={busy} onClick={() => onDecide("confirm")}><Check size={14} /> Confirmar</button>
+            <button className="secondary-button" disabled={busy} onClick={() => onDecide("dismiss")}><X size={14} /> Descartar</button>
+          </div>
+        : <span className={styles.actionStatus}>{ACTION_STATUS[action.status] ?? action.status}</span>}
+    </div>
+  );
+}
+
 function pilotLabel(brand: BrandReport) {
   if (!brand.autopilot.enabled) return { text: "Piloto apagado", tone: styles.muted };
   if (!brand.autopilot.running) return { text: "Piloto detenido", tone: styles.bad };
@@ -67,6 +95,7 @@ export default function SupervisorStudio() {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState("");
+  const [deciding, setDeciding] = useState("");
   const threadEnd = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -126,6 +155,41 @@ export default function SupervisorStudio() {
       await read(await fetch("/api/supervisor", { method: "DELETE" }));
       await load();
     } catch (reason) { setAskError(reason instanceof Error ? reason.message : "No se pudo borrar el historial."); }
+  }, [load]);
+
+  const decide = useCallback(async (actionId: string, decision: "confirm" | "dismiss") => {
+    setDeciding(actionId);
+    setAskError("");
+    const patch = (changes: Partial<Action>) => setData(current => current ? { ...current, history: current.history.map(turn => ({
+      ...turn, actions: turn.actions?.map(action => action.id === actionId ? { ...action, ...changes } : action),
+    })) } : current);
+    if (decision === "confirm") patch({ status: "executing" });
+    try {
+      const result = await read<{ status: string; result: string | null }>(await fetch(`/api/supervisor/actions/${encodeURIComponent(actionId)}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision }),
+      }));
+      patch(result);
+      void load().catch(() => {});
+    } catch (reason) {
+      patch({ status: "proposed" });
+      setAskError(reason instanceof Error ? reason.message : "No se pudo completar la acción.");
+      void load().catch(() => {});
+    } finally {
+      setDeciding("");
+    }
+  }, [load]);
+
+  const changeSetting = useCallback(async (changes: Partial<Settings>) => {
+    setData(current => current?.settings ? { ...current, settings: { ...current.settings, ...changes } } : current);
+    try {
+      const { settings } = await read<{ settings: Settings }>(await fetch("/api/supervisor", {
+        method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(changes),
+      }));
+      setData(current => current ? { ...current, settings } : current);
+    } catch (reason) {
+      setAskError(reason instanceof Error ? reason.message : "No se pudo guardar el ajuste.");
+      void load().catch(() => {});
+    }
   }, [load]);
 
   const snapshot = data?.snapshot;
@@ -198,30 +262,39 @@ export default function SupervisorStudio() {
 
           <section className={`${styles.panel} ${styles.chat}`} aria-label="Conversación con el jefe de agentes">
             <div className="panel-heading">
-              <div><h2><Bot size={16} /> Pregúntale al jefe</h2><p>Responde con el estado real de este momento.</p></div>
+              <div><h2><Bot size={16} /> Pregúntale al jefe</h2><p>Consulta el estado real, revisa detalles y propone acciones.</p></div>
               {history.length > 0 && <button className="text-button" disabled={asking} onClick={() => void clearHistory()}><Trash2 size={14} /> Borrar</button>}
             </div>
+            {data?.settings && <div className={styles.settings}>
+              <label className="autopilot-toggle"><input type="checkbox" checked={data.settings.dailyReport} onChange={event => void changeSetting({ dailyReport: event.target.checked })} />
+                <span><strong>Revisión diaria a las 7:00 a. m.</strong><small>El jefe revisa todas las marcas, deja un informe aquí y propone arreglos.</small></span></label>
+              <label className="autopilot-toggle"><input type="checkbox" checked={data.settings.autoRepair} onChange={event => void changeSetting({ autoRepair: event.target.checked })} />
+                <span><strong>Reparar solo las piezas con error</strong><small>En la revisión diaria vuelve a generar las piezas futuras que fallaron, salvo si faltan créditos. Usa créditos de IA.</small></span></label>
+            </div>}
             <div className={styles.thread}>
               {!history.length && <div className={styles.suggestions}>
                 {SUGGESTIONS.map(item => <button key={item} disabled={asking} onClick={() => void ask(item)}>{item}</button>)}
               </div>}
               {history.map(turn => <div key={turn.id} className={styles.turn}>
-                <div className={styles.question}>{turn.question}</div>
+                {turn.kind === "daily"
+                  ? <div className={styles.dailyLabel}><Sunrise size={14} /> {turn.question}</div>
+                  : <div className={styles.question}>{turn.question}</div>}
                 {turn.status === "completed" && turn.answer ? <Answer text={turn.answer} />
                   : turn.status === "failed" ? <div className="agent-error">{turn.error ?? "No se obtuvo respuesta."}</div>
                   : <div className={styles.thinking}><span className="loader-dot" /> Revisando a los agentes…</div>}
+                {turn.actions?.map(action => <ActionCard key={action.id} action={action} busy={Boolean(deciding)} onDecide={decision => void decide(action.id, decision)} />)}
               </div>)}
               <div ref={threadEnd} />
             </div>
             {askError && <div className="agent-error">{askError}</div>}
             <form className={styles.composer} onSubmit={event => { event.preventDefault(); void ask(question); }}>
               <textarea className="field-control" rows={2} maxLength={800} value={question} disabled={asking}
-                placeholder="Ej.: ¿Por qué D’Neyla no tiene historias la próxima semana?"
+                placeholder="Ej.: Pausa el piloto de FitZone o mueve la publicación de mañana a las 7 p. m."
                 onChange={event => setQuestion(event.target.value)}
                 onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void ask(question); } }} />
               <button className="primary-button" type="submit" disabled={asking || question.trim().length < 3} aria-label="Enviar pregunta"><Send size={16} /></button>
             </form>
-            <small className={styles.note}>Cada pregunta usa créditos de IA. El jefe solo informa: las acciones se hacen desde Gestionar marcas.</small>
+            <small className={styles.note}>Cada pregunta usa créditos de IA. El jefe propone acciones y solo se ejecutan cuando las confirmas.</small>
           </section>
         </div>
       </>}

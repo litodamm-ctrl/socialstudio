@@ -56,9 +56,16 @@ Social Studio se puede instalar como app en el PC desde Chrome o Edge: aparece e
 
 ## Jefe de agentes
 
-La sección "Jefe de agentes" supervisa a todos los agentes (creativo, piloto automático, publicadores de Instagram, Facebook y TikTok, y renovación de calendario) para todas las marcas activas, tengan o no cuentas vinculadas. `lib/supervisor.ts` arma el informe de estado desde la base de datos: piezas por generar y con error, hasta qué fecha hay contenido listo, días sin contenido en las próximas dos semanas, publicaciones de los últimos 7 días, piezas atascadas y accesos por vencer. El informe y las alertas se calculan sin IA.
+La sección "Jefe de agentes" supervisa a todos los agentes (creativo, piloto automático, publicadores de Instagram, Facebook y TikTok, y renovación de calendario) para todas las marcas activas, tengan o no cuentas vinculadas. `lib/supervisor.ts` arma el informe de estado desde la base de datos: piezas por generar y con error, hasta qué fecha hay contenido listo, días sin contenido en las próximas dos semanas, publicaciones de los últimos 7 días, piezas atascadas y accesos por vencer. El informe, las alertas y el contador del menú se calculan sin IA.
 
-Las preguntas se responden en la función `supervisor-background` con el informe del momento y las últimas seis preguntas como contexto; se guardan en la tabla `supervisor_jobs`. Cada pregunta usa créditos de IA. El modelo se puede cambiar con `SUPERVISOR_AGENT_MODEL`. El jefe solo informa: no cambia datos ni da órdenes a los otros agentes.
+Las preguntas se responden en la función `supervisor-background` con el informe del momento y las últimas seis preguntas como contexto. El jefe tiene herramientas (`lib/supervisor-tools.ts`):
+
+- Consultas que se ejecutan al instante: publicaciones de una marca por fechas, detalle de errores y configuración de la marca.
+- Acciones que solo se proponen: reintentar piezas con error, pausar o activar el piloto, activar o desactivar historias, cambiar horarios, rellenar huecos de las próximas dos semanas, generar una pieza para una fecha, reprogramar, reintentar o cancelar una publicación. Cada propuesta aparece como tarjeta con "Confirmar" y "Descartar"; al confirmar se valida todo de nuevo antes de ejecutar (`/api/supervisor/actions/[id]`). Las propuestas vencen a las 24 horas.
+
+La función programada `supervisor-daily` hace una revisión diaria a las 7:00 a. m. de Bogotá: deja un informe en el chat y propone arreglos. Con "Reparar solo las piezas con error" activado, antes del informe vuelve a poner en cola las piezas futuras con error, salvo si hay errores por créditos agotados. Ambos ajustes están en el panel del jefe (`supervisor_settings`).
+
+Tablas: `supervisor_jobs` (preguntas y revisiones), `supervisor_actions` (propuestas y resultados) y `supervisor_settings`. Cada pregunta y cada revisión usan créditos de IA; el modelo se puede cambiar con `SUPERVISOR_AGENT_MODEL`.
 
 ## Calidad de los creativos
 

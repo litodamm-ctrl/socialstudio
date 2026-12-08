@@ -1,8 +1,10 @@
 import { addDays, localDate } from "./autopilot";
+import { SUPERVISOR_TOOLS, isActionType, isReadTool, type ActionType, type ReadTool } from "./supervisor-tools";
 
 // Jefe de agentes: lee el estado de todos los agentes (creativo, piloto automático,
 // publicadores y renovación de calendario) para todas las marcas activas, tengan o
-// no cuentas vinculadas. Solo lee; nunca cambia datos.
+// no cuentas vinculadas. El informe solo lee; las acciones viven en supervisor-tools
+// y se ejecutan únicamente cuando David las confirma.
 
 export type AlertLevel = "error" | "warning" | "info";
 export type SupervisorAlert = { level: AlertLevel; brand: string | null; message: string };
@@ -71,7 +73,10 @@ export type ProductionSnapshot = {
     publishFailedLast7: number;
     activeWorkers: number;
     lastGeneratedAt: string | null;
+    pendingActions: number;
   };
+  /** Acciones del jefe de los últimos 7 días, para que sepa qué se hizo. */
+  recentActions: Array<{ summary: string; status: string; result: string | null; at: string | null }>;
   alerts: SupervisorAlert[];
   brands: BrandReport[];
 };
@@ -111,7 +116,7 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
   const weekAgo = now - 7 * DAY_MS;
   const windowStart = new Date(now - 2 * DAY_MS).toISOString();
   const windowEnd = new Date(now + 31 * DAY_MS).toISOString();
-  const [brands, instagram, facebook, tiktokAccounts, slots, generated, failures, cycles, upcoming, drafts, jobs, tiktokJobs, refresh, workers] = await Promise.all([
+  const [brands, instagram, facebook, tiktokAccounts, slots, generated, failures, cycles, upcoming, drafts, jobs, tiktokJobs, refresh, workers, actions] = await Promise.all([
     rows(db, `SELECT id, name, color, initials, auto_schedule, auto_stories, posting_days, preferred_time, story_time,
       length(trim(brand_essence)) AS essence_length FROM brand_registry WHERE owner_id = ? AND active = 1 ORDER BY name`, ownerId),
     rows(db, "SELECT brand, username, token_expires_at FROM instagram_accounts WHERE owner_id = ?", ownerId),
@@ -132,6 +137,8 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
     rows(db, "SELECT brand_id, status, updated_at FROM tiktok_jobs WHERE owner_id = ? AND (updated_at >= ? OR status = 'queued') LIMIT 300", ownerId, weekAgo),
     rows(db, "SELECT brand_id, status, COUNT(*) AS total FROM calendar_refresh WHERE owner_id = ? GROUP BY brand_id, status", ownerId),
     rows(db, "SELECT COUNT(*) AS total FROM autopilot_worker WHERE lease_until > ?", now),
+    rows(db, `SELECT summary, status, result, updated_at FROM supervisor_actions WHERE owner_id = ? AND updated_at >= ?
+      ORDER BY updated_at DESC LIMIT 15`, ownerId, weekAgo),
   ]);
 
   const alerts: SupervisorAlert[] = [];
@@ -272,7 +279,10 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
       publishFailedLast7: sum(report => report.publishing.failedLast7),
       activeWorkers: num(workers[0]?.total),
       lastGeneratedAt,
+      pendingActions: actions.filter(row => row.status === "proposed" && num(row.updated_at) > now - DAY_MS).length,
     },
+    recentActions: actions.filter(row => row.status !== "proposed").slice(0, 10)
+      .map(row => ({ summary: text(row.summary), status: text(row.status), result: text(row.result) || null, at: iso(num(row.updated_at)) })),
     alerts,
     brands: reports,
   };
@@ -283,18 +293,27 @@ export const SUPERVISOR_INSTRUCTIONS = [
   "Supervisas a todos los agentes, sin importar qué cuentas estén vinculadas: el agente creativo (crea imagen y copy de cada pieza), el piloto automático (prepara el calendario de cada marca y genera publicaciones de feed e historias), el publicador de Instagram con réplica en Facebook, el publicador de TikTok y la renovación de calendario.",
   "Recibes un informe de estado en JSON tomado de la base de datos en el momento de la pregunta. Explica cómo va la fabricación y publicación del contenido.",
   "Responde en español de Colombia, directo y concreto: empieza por la conclusión y da cifras, fechas y nombres de marca. Fechas como '9 de diciembre'; horas en Bogotá.",
-  "Basa cada afirmación solo en el informe. Si un dato no está en el informe, dilo. Cuando propongas una causa que el informe no confirma, preséntala como probable.",
-  "Cómo leer el informe: production cuenta piezas futuras del piloto por estado (pending = por generar, processing = generándose, failed = error de generación, completed = generada y programada, skipped = omitida). feedReadyThrough y storiesReadyThrough son la última fecha con pieza generada. calendar.gapsNext14 son días de publicación de las próximas dos semanas sin pieza programada. publishing cubre los últimos 7 días. stuck son piezas que pasaron su hora sin publicarse ni fallar. Una marca con autopilot.running = false no avanza; autopilot.blockers dice por qué.",
-  "Cuando haya problemas, di qué hacer usando solo acciones que existen en la app: en Gestionar marcas se activa o pausa el piloto, se completa la esencia de marca (mínimo 20 caracteres), se conectan Instagram, Facebook, TikTok y Drive, y están los botones 'Reintentar pendientes', 'Recuperar calendario del agente' y 'Renovar feed con otras imágenes'. Los créditos de IA se recargan en la cuenta del proveedor de IA.",
-  "Todavía no puedes ejecutar acciones ni dar órdenes a los otros agentes. Si te lo piden, explica qué botón usar.",
+  "Basa cada afirmación solo en el informe y en lo que devuelvan tus herramientas. Si un dato no está, consúltalo con una herramienta o dilo. Cuando propongas una causa que los datos no confirman, preséntala como probable.",
+  "Cómo leer el informe: production cuenta piezas futuras del piloto por estado (pending = por generar, processing = generándose, failed = error de generación, completed = generada y programada, skipped = omitida). feedReadyThrough y storiesReadyThrough son la última fecha con pieza generada. calendar.gapsNext14 son días de publicación de las próximas dos semanas sin pieza programada. publishing cubre los últimos 7 días. stuck son piezas que pasaron su hora sin publicarse ni fallar. Una marca con autopilot.running = false no avanza; autopilot.blockers dice por qué. recentActions son acciones tuyas que David ya confirmó o descartó.",
+  "Herramientas de consulta (se ejecutan al instante): ver_publicaciones, ver_errores y ver_marca. Úsalas cuando la pregunta pida detalle que el informe no trae, por ejemplo qué copy sale un día, el error exacto de una pieza o el id de una publicación.",
+  "Herramientas de acción (reintentar_piezas_fallidas, pausar_piloto, activar_piloto, cambiar_historias, cambiar_horario, rellenar_huecos, generar_pieza, reprogramar_publicacion, reintentar_publicacion, cancelar_publicacion): NO ejecutan nada. Crean una propuesta que David confirma con un botón debajo de tu respuesta. Nunca digas que algo ya se hizo; di que quedó propuesto para que lo confirme.",
+  "Propón acciones cuando David te pida hacer algo o cuando resuelvan claramente un problema del informe. Máximo 5 propuestas por respuesta, sin repetir propuestas que ya estén pendientes. Si una herramienta devuelve error, explica el motivo y qué debe hacer David. Advierte cuando una acción usa créditos de IA.",
+  "Hay cosas que solo David puede hacer en Gestionar marcas: conectar o reconectar Instagram, Facebook, TikTok y Drive, escribir la esencia de marca y usar 'Recuperar calendario del agente' o 'Renovar feed con otras imágenes'. Los créditos de IA se recargan en la cuenta del proveedor de IA.",
   "Sé breve. Usa una lista solo cuando hables de varias marcas o varios problemas. No repitas el informe completo.",
 ].join("\n");
 
-export type SupervisorTurn = { question: string; answer: string };
+export const DAILY_REVIEW_PROMPT = "Haz la revisión diaria: resume en pocas líneas cómo amaneció la producción y la publicación de todas las marcas, qué se publicó y qué falló desde ayer, qué riesgos hay para los próximos días y qué debe hacer David hoy. Propón las acciones que resuelvan los problemas que encuentres.";
 
-/** Pregunta al modelo con el informe actual y las últimas preguntas como contexto. */
-export async function askSupervisor(snapshot: ProductionSnapshot, question: string, history: SupervisorTurn[], ai: { key: string; baseUrl: string; model?: string }) {
-  const input = [
+export type SupervisorTurn = { question: string; answer: string };
+export type SupervisorHooks = {
+  readTool: (name: ReadTool, args: Record<string, unknown>) => Promise<unknown>;
+  propose: (type: ActionType, args: Record<string, unknown>) => Promise<{ id: string; summary: string } | { error: string }>;
+};
+type ResponseItem = { type?: string; call_id?: string; name?: string; arguments?: string; content?: Array<{ type?: string; text?: string }> };
+
+/** Pregunta al jefe: puede consultar datos y proponer acciones antes de responder. */
+export async function askSupervisor(snapshot: ProductionSnapshot, question: string, history: SupervisorTurn[], ai: { key: string; baseUrl: string; model?: string }, hooks?: SupervisorHooks) {
+  const input: unknown[] = [
     ...history.slice(-6).flatMap(turn => [
       { role: "user", content: [{ type: "input_text", text: turn.question }] },
       { role: "assistant", content: [{ type: "output_text", text: turn.answer }] },
@@ -304,23 +323,46 @@ export async function askSupervisor(snapshot: ProductionSnapshot, question: stri
       { type: "input_text", text: `Pregunta de David: ${question}` },
     ] },
   ];
-  const response = await fetch(`${ai.baseUrl.replace(/\/$/, "")}/v1/responses`, {
-    method: "POST",
-    signal: AbortSignal.timeout(120_000),
-    headers: { Authorization: `Bearer ${ai.key}`, "content-type": "application/json" },
-    body: JSON.stringify({ model: ai.model || "gpt-6-luna", instructions: SUPERVISOR_INSTRUCTIONS, input, max_output_tokens: 2500 }),
-  });
-  const result = await response.json().catch(() => null) as {
-    output_text?: string; error?: { message?: string };
-    output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
-  } | null;
-  if (!response.ok || !result) {
-    const message = result?.error?.message ?? "";
-    if (response.status === 429 && /credit|quota/i.test(message)) throw new Error("La cuenta del proveedor de IA no tiene créditos disponibles.");
-    throw new Error("El jefe de agentes no pudo responder ahora. Intenta de nuevo en un momento.");
+  // Hasta 8 rondas de herramientas; la última se pide sin herramientas para garantizar una respuesta.
+  for (let round = 0; round < 9; round++) {
+    const allowTools = Boolean(hooks) && round < 8;
+    const response = await fetch(`${ai.baseUrl.replace(/\/$/, "")}/v1/responses`, {
+      method: "POST",
+      signal: AbortSignal.timeout(120_000),
+      headers: { Authorization: `Bearer ${ai.key}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: ai.model || "gpt-6-luna", instructions: SUPERVISOR_INSTRUCTIONS, input, max_output_tokens: 3000,
+        ...(allowTools ? { tools: SUPERVISOR_TOOLS, parallel_tool_calls: true } : {}),
+      }),
+    });
+    const result = await response.json().catch(() => null) as { output_text?: string; error?: { message?: string }; output?: ResponseItem[] } | null;
+    if (!response.ok || !result) {
+      const message = result?.error?.message ?? "";
+      if (response.status === 429 && /credit|quota/i.test(message)) throw new Error("La cuenta del proveedor de IA no tiene créditos disponibles.");
+      throw new Error("El jefe de agentes no pudo responder ahora. Intenta de nuevo en un momento.");
+    }
+    const calls = (result.output ?? []).filter(item => item.type === "function_call" && item.call_id && item.name);
+    if (!calls.length || !hooks) {
+      const answer = result.output_text ?? (result.output ?? []).filter(item => item.type === "message")
+        .flatMap(item => item.content ?? []).filter(item => item.type === "output_text").map(item => item.text ?? "").join("\n");
+      if (!answer?.trim()) throw new Error("El jefe de agentes no devolvió respuesta.");
+      return answer.trim();
+    }
+    for (const call of calls) {
+      input.push({ type: "function_call", call_id: call.call_id, name: call.name, arguments: call.arguments ?? "{}" });
+      let output: unknown;
+      try {
+        const args = JSON.parse(call.arguments || "{}") as Record<string, unknown>;
+        if (isReadTool(call.name!)) output = await hooks.readTool(call.name, args);
+        else if (isActionType(call.name!)) {
+          const proposal = await hooks.propose(call.name, args);
+          output = "error" in proposal ? proposal : { propuesta: proposal.id, resumen: proposal.summary, estado: "Pendiente de que David la confirme con el botón. No se ha ejecutado." };
+        } else output = { error: "Herramienta desconocida." };
+      } catch (error) {
+        output = { error: error instanceof Error ? error.message.slice(0, 200) : "La herramienta falló." };
+      }
+      input.push({ type: "function_call_output", call_id: call.call_id, output: JSON.stringify(output).slice(0, 14_000) });
+    }
   }
-  const answer = result.output_text ?? result.output?.filter(item => item.type === "message")
-    .flatMap(item => item.content ?? []).filter(item => item.type === "output_text").map(item => item.text ?? "").join("\n");
-  if (!answer?.trim()) throw new Error("El jefe de agentes no devolvió respuesta.");
-  return answer.trim();
+  throw new Error("El jefe de agentes no terminó su respuesta.");
 }
