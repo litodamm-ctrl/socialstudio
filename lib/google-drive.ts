@@ -1,6 +1,7 @@
 import type { ReferenceUsage } from "@/lib/reference-usage";
 import { rotateReferences } from "@/lib/creative-references";
 import { collectDriveCatalog, belongsToProject } from "@/lib/drive-catalog";
+import { isInspirationSource, MAX_INSPIRATION_IMAGES } from "@/lib/inspiration";
 
 type DriveFile = { id: string; name: string; mimeType: string };
 type DriveContent = Array<Record<string, string>>;
@@ -47,14 +48,18 @@ export async function loadGoogleDriveMaterials(
     return filesData;
   });
   if (catalog.truncated) throw new Error("Drive supera el límite de exploración. Conecta una carpeta más específica para evitar ignorar material.");
-  const files = catalog.files.filter(file => belongsToProject(file, projectWebsite));
+  // La inspiración solo marca el estilo: sirve a todos los proyectos y nunca se usa como foto del producto.
+  const files = catalog.files.filter(file => isInspirationSource(file.name, file.folders) || belongsToProject(file, projectWebsite));
   const supported = files.filter(file => file.mimeType.startsWith("text/") || ["application/vnd.google-apps.document", "application/vnd.google-apps.spreadsheet", "application/pdf", "image/png", "image/jpeg", "image/webp"].includes(file.mimeType));
   const content: DriveContent = [];
   const notes: string[] = [];
   let totalBytes = 0;
   const ranked = usage ? usage.rank(supported, file => `drive:${file.id}`) : rotateReferences(supported, rotationSeed, supported.length);
   // Documents must not crowd photographs out of the reference budget.
-  const selected = [...ranked.filter(file => file.mimeType.startsWith("image/")).slice(0, 8), ...ranked.filter(file => !file.mimeType.startsWith("image/")).slice(0, 2)];
+  // La inspiración tiene su propio cupo para no desplazar las fotos reales de la marca.
+  const inspiration = (file: { name: string; folders: string[] }) => isInspirationSource(file.name, file.folders);
+  const images = ranked.filter(file => file.mimeType.startsWith("image/"));
+  const selected = [...images.filter(file => !inspiration(file)).slice(0, 8), ...images.filter(inspiration).slice(0, MAX_INSPIRATION_IMAGES), ...ranked.filter(file => !file.mimeType.startsWith("image/") && !inspiration(file)).slice(0, 2)];
   for (const file of selected) {
     if (totalBytes > 9 * 1024 * 1024) break;
     try {
@@ -74,7 +79,7 @@ export async function loadGoogleDriveMaterials(
         totalBytes += bytes.length;
         const base64 = bytesToBase64(bytes);
         if (file.mimeType.startsWith("image/")) {
-          content.push({ type: "input_image", image_url: `data:${file.mimeType};base64,${base64}`, detail: "high", source_key: `drive:${file.id}`, source_name: file.name, source_role: /logo|identidad/i.test(file.name) ? "logo" : "product" });
+          content.push({ type: "input_image", image_url: `data:${file.mimeType};base64,${base64}`, detail: "high", source_key: `drive:${file.id}`, source_name: file.name, source_role: isInspirationSource(file.name, file.folders) ? "inspiration" : /logo|identidad/i.test(file.name) ? "logo" : "product" });
         }
         else content.push({ type: "input_file", filename: file.name.slice(0, 100) || "referencia.pdf", file_data: `data:application/pdf;base64,${base64}` });
       } else if (file.mimeType.startsWith("text/")) {

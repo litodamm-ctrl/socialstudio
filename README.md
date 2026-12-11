@@ -89,3 +89,13 @@ Confirma en Functions: tick, publish-background, agent-background y creative-bac
 
 Pruebas locales: `node --experimental-strip-types lib/autopilot.test.mjs`, `node --experimental-strip-types lib/brand-agent-scheduler.test.mjs`, `node --experimental-strip-types lib/meta-media.test.mjs`, `node --experimental-strip-types lib/creative-references.test.mjs`. Son pruebas con SQLite y proveedores simulados; no publican ni consumen IA. Antes de operar, comprueba el build de Netlify y realiza una prueba real con tus cuentas.
 
+
+## Banco de inspiración
+
+Para marcas sin fotos propias o para marcar el estilo de una marca, sube imágenes de concepto (por ejemplo, descargadas de Pinterest) en una subcarpeta de Drive llamada "Inspiración", o en Recursos de marca con "inspiración", "concepto", "moodboard" o "pinterest" en el nombre del archivo.
+
+- Esas imágenes son de terceros: nunca se publican ni se editan. El agente las mira para entender ambiente, paleta, luz y composición (máximo 3 por pieza) y no copia personas, productos, logos ni composiciones concretas.
+- Si la marca tiene fotos reales, se sigue usando una foto real como principal y la inspiración solo ajusta el estilo.
+- Si la marca no tiene fotos reales ni proyecto web, el agente genera una escena original desde cero (`/v1/images/generations`, sin imagen de entrada) y el resultado se marca como `concept-original`.
+- Las marcas con proyecto web (por ejemplo, Bahia Investment) y las de catálogo (D'Neyla, Manglar) siguen exigiendo una foto real: la inspiración nunca sustituye un inmueble o producto real.
+- La carpeta de inspiración sirve a todos los proyectos de la marca, aunque no lleve el nombre del proyecto.
