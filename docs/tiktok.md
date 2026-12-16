@@ -5,6 +5,7 @@ Social Studio permite conectar una cuenta de TikTok por marca y preparar una fot
 ## Activación
 
 1. En https://developers.tiktok.com registra una app con Login Kit para web y Content Posting API / Direct Post. Solicita `user.info.basic` y `video.publish`.
+   En la información básica de la app usa estas páginas públicas: Política de privacidad `https://socialstudioig.netlify.app/privacidad` y Términos `https://socialstudioig.netlify.app/terminos`.
 2. Registra exactamente el callback `https://socialstudioig.netlify.app/api/tiktok/callback`.
 3. En Netlify, variables de entorno con alcance Functions y contexto Production:
    - `TIKTOK_CLIENT_KEY`: Client key de la app.

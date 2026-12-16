@@ -6,6 +6,8 @@ export async function proxy(request: NextRequest) {
   if (pathname === "/login" || pathname === "/api/auth/login" || pathname.startsWith("/.netlify/functions/")) return NextResponse.next();
   // Archivos de la app instalable: el navegador los pide sin sesión.
   if (["GET", "HEAD"].includes(request.method) && (["/manifest.webmanifest", "/sw.js", "/offline.html", "/favicon.svg"].includes(pathname) || /^\/icons\/[a-z0-9-]+\.png$/.test(pathname))) return NextResponse.next();
+  // Páginas legales públicas que piden TikTok y Meta para revisar la app.
+  if (["GET", "HEAD"].includes(request.method) && ["/privacidad", "/terminos"].includes(pathname)) return NextResponse.next();
   if (pathname.startsWith("/api/media/") && request.method === "GET" && request.nextUrl.searchParams.has("signature")) return NextResponse.next();
 
   // Only unguessable, consented photo grants and the exact TikTok ownership file are public.
