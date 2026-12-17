@@ -3,6 +3,7 @@
 import TikTokStudio from "@/components/tiktok-studio";
 import SeoStudio from "@/components/seo-studio";
 import SupervisorStudio from "@/components/supervisor-studio";
+import LibraryStudio from "@/components/library-studio";
 import InstallApp from "@/components/install-app";
 import { isManglar, MANGLAR_ESSENCE } from "@/lib/manglar-preset";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -17,6 +18,7 @@ import {
 import { es } from "date-fns/locale";
 import Image from "next/image";
 import { prepareDriveConnection } from "@/lib/drive-connect-client";
+import { ASSET_ACCEPT, uploadBrandAsset } from "@/lib/brand-asset-upload";
 import { DNEYLA_ESSENCE, DNEYLA_WEBSITE, isDneyla } from "@/lib/brand-presets";
 import {
   Bot,
@@ -122,8 +124,8 @@ const navItems = [
   { label: "SEO y Google", icon: Globe },
   { label: "Jefe de agentes", icon: Bot },
 ];
-const SECTION_BY_LABEL: Record<string, string> = { "Calendario": "calendar", "SEO y Google": "seo", "Jefe de agentes": "supervisor" };
-const SECTION_TITLES: Record<string, string> = { calendar: "Calendario", seo: "SEO y Google", supervisor: "Jefe de agentes" };
+const SECTION_BY_LABEL: Record<string, string> = { "Calendario": "calendar", "Biblioteca": "library", "SEO y Google": "seo", "Jefe de agentes": "supervisor" };
+const SECTION_TITLES: Record<string, string> = { calendar: "Calendario", library: "Biblioteca", seo: "SEO y Google", supervisor: "Jefe de agentes" };
 
 function brandFor(name: string, availableBrands: Array<{ name: string; color: string; initials: string; handle: string }>) {
   return availableBrands.find((brand) => brand.name === name) ?? availableBrands[0] ?? { name, color: "#557b66", initials: "?", handle: "" };
@@ -155,7 +157,7 @@ export default function Home() {
     const timer = setInterval(() => void refresh(), 5 * 60_000);
     return () => clearInterval(timer);
   }, [section]);
-  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("section"); if (requested === "seo" || requested === "supervisor") setSection(requested); }, []);
+  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("section"); if (requested === "library" || requested === "seo" || requested === "supervisor") setSection(requested); }, []);
   const [brands, setBrands] = useState<Brand[]>(defaultBrands.map((item, index) => ({ id: `seed-${index}`, ...item, active: true, essence: "", websiteUrl: "", websiteUrls: [], driveFolderUrl: "", driveConnected: false, instagramStyle: true, autoSchedule: false, autoCrosspost: false, postingDays: [0, 1, 2, 3, 4, 5, 6], preferredTime: "18:00", storyTime: "09:00", autoStories: true, automationStatus: null })));
   const [archivedBrands, setArchivedBrands] = useState<Brand[]>([]);
   const [week, setWeek] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
@@ -512,6 +514,20 @@ export default function Home() {
     setMobileMenu(false);
   }
 
+  function notifyBriefly(message: string) {
+    setToast(message);
+    if (message) window.setTimeout(() => setToast((current) => current === message ? "" : current), 6500);
+  }
+
+  function composeWithMedia(brandName: string, mediaUrl: string, format: "Imagen" | "Historia") {
+    openComposer();
+    clearSelectedMedia();
+    setBrand(brandName);
+    setMediaType(format);
+    setUploadedMediaUrl(mediaUrl);
+    setMediaPreview(mediaUrl);
+  }
+
   function editPost(post: Post) {
     setEditingPostId(post.id);
     setBrand(post.brand);
@@ -813,17 +829,8 @@ export default function Home() {
     for (const [index, file] of files.entries()) {
       setAssetUploadProgress(`Subiendo ${index + 1} de ${files.length}: ${file.name}`);
       try {
-        const contentType = file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : /\.jpe?g$/i.test(file.name) ? "image/jpeg" : /\.png$/i.test(file.name) ? "image/png" : /\.webp$/i.test(file.name) ? "image/webp" : /\.md$/i.test(file.name) ? "text/markdown" : /\.txt$/i.test(file.name) ? "text/plain" : "");
-        if (!file.size || file.size > 15 * 1024 * 1024) throw new Error("Máximo 15 MB por archivo.");
-      const signedResponse = await fetch(`/api/brands/${uploadBrandId}/assets/presign`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contentType: contentType, size: file.size }) });
-      const signed = await signedResponse.json() as { error?: string; uploadUrl?: string; headers?: Record<string, string>; assetId?: string; objectKey?: string };
-      if (!signedResponse.ok || !signed.uploadUrl || !signed.headers || !signed.assetId || !signed.objectKey) throw new Error(signed.error ?? "No se pudo preparar la carga del archivo.");
-      const upload = await fetch(signed.uploadUrl, { method: "PUT", headers: signed.headers, body: file });
-      if (!upload.ok) throw new Error("No se pudo cargar el recurso. Revisa la configuración CORS del bucket R2.");
-      const response = await fetch(`/api/brands/${uploadBrandId}/assets/${signed.assetId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, contentType: contentType, size: file.size, objectKey: signed.objectKey, sourceUrl: uploadSourceUrl }) });
-      const data = await response.json() as { error?: string; asset?: BrandAsset };
-      if (!response.ok || !data.asset) throw new Error(data.error ?? "No se pudo registrar el recurso.");
-      setBrandAssets((current) => [data.asset!, ...current]);
+        const asset = await uploadBrandAsset(uploadBrandId, file, uploadSourceUrl);
+        setBrandAssets((current) => [asset, ...current]);
         added++;
       } catch (error) { errors.push(`${file.name}: ${error instanceof Error ? error.message : "No se pudo cargar"}`); }
     }
@@ -863,7 +870,7 @@ export default function Home() {
         <div className="side-label">GESTIÓN</div>
         <nav className="primary-nav" aria-label="Navegación principal">
           {navItems.map(({ label, icon: Icon }) => (
-            <button key={label} className={`nav-item ${SECTION_BY_LABEL[label] === section ? "nav-active" : ""}`} onClick={() => { const next = SECTION_BY_LABEL[label]; if (next) { setSection(next); setMobileMenu(false); const url = new URL(window.location.href); if (next === "calendar") url.searchParams.delete("section"); else url.searchParams.set("section", next); window.history.replaceState(null, "", url); } else if (label === "Publicaciones") { setPostsOpen(true); setMobileMenu(false); } else setToast("Esta sección estará disponible en la siguiente etapa."); }}>
+            <button key={label} className={`nav-item ${SECTION_BY_LABEL[label] === section ? "nav-active" : ""}`} onClick={() => { const next = SECTION_BY_LABEL[label]; if (next) { setSection(next); setMobileMenu(false); const url = new URL(window.location.href); if (next === "calendar") url.searchParams.delete("section"); else url.searchParams.set("section", next); window.history.replaceState(null, "", url); } else { setPostsOpen(true); setMobileMenu(false); } }}>
               <Icon size={18} strokeWidth={1.9} /><span>{label}</span>{label === "Publicaciones" && <span className="nav-count">{posts.length}</span>}{label === "Jefe de agentes" && supervisorBadge.errors + supervisorBadge.pendingActions > 0 && <span className={`nav-count ${supervisorBadge.errors ? "nav-count-alert" : "nav-count-pending"}`} title={`${supervisorBadge.errors} alerta(s) graves · ${supervisorBadge.pendingActions} acción(es) por confirmar`}>{supervisorBadge.errors + supervisorBadge.pendingActions}</span>}
             </button>
           ))}
@@ -907,7 +914,7 @@ export default function Home() {
         </header>
 
         <div className="content-wrap">
-          {section === "seo" ? <SeoStudio manageBrands={() => void openBrandManager()} /> : section === "supervisor" ? <SupervisorStudio /> : <>
+          {section === "seo" ? <SeoStudio manageBrands={() => void openBrandManager()} /> : section === "supervisor" ? <SupervisorStudio /> : section === "library" ? <LibraryStudio brands={brands} notify={notifyBriefly} compose={composeWithMedia} /> : <>
           <div className="page-heading">
             <div><div className="eyebrow"><span className="eyebrow-line" /> PLANIFICACIÓN DE CONTENIDO</div><h1>Calendario</h1><p>Organiza lo que vas a compartir en Instagram.</p></div>
             <button className="primary-button" onClick={openComposer}><CirclePlus size={18} /> Crear publicación</button>
@@ -1014,7 +1021,7 @@ export default function Home() {
           <div className="facebook-brand-box"><strong>TikTok · Feed</strong><small>Conecta la cuenta de esta marca y prepara fotos para TikTok.</small><button type="button" className="secondary-button" onClick={() => {setTikTokBrandId(managedBrand.id);setTikTokPostId("");setBrandManagerOpen(false);setTikTokOpen(true);}}>Conectar TikTok y programar fotos</button></div>
           <div className="field-label field-gap">Recursos de marca <span className="field-hint">Logos, brochures, imágenes de referencia y documentos</span></div>
           {brandWebsites.some(url => url.trim()) && <><label className="field-label" htmlFor="asset-source">Proyecto de estos archivos</label><select id="asset-source" className="field-control" value={assetSourceUrl} disabled={brandBusy} onChange={event => setAssetSourceUrl(event.target.value)}><option value="">Recursos generales de la marca</option>{brandWebsites.filter(url => url.trim()).map(url=><option key={url} value={url}>{url}</option>)}</select><p className="field-hint">Para brochures y fotos inmobiliarias, selecciona la web del proyecto correspondiente. Así el agente no mezcla materiales entre proyectos. Los logos pueden cargarse como recursos generales.</p></>}
-          <input ref={brandAssetInput} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,text/markdown,.pdf,.jpg,.jpeg,.png,.webp,.txt,.md" hidden onChange={(event) => void uploadBrandAssets(Array.from(event.target.files ?? []))} />
+          <input ref={brandAssetInput} type="file" multiple accept={ASSET_ACCEPT} hidden onChange={(event) => void uploadBrandAssets(Array.from(event.target.files ?? []))} />
           <button className="asset-upload-button" onClick={() => brandAssetInput.current?.click()} disabled={brandBusy}><FileText size={16} /><span><strong>Agregar brochures PDF y fotos</strong><small>Selecciona varios archivos · JPG, PNG, WebP, PDF, TXT o MD · 15 MB por archivo</small></span><Plus size={16} /></button>
           {assetUploadProgress && <p role="status">{assetUploadProgress}</p>}
           {brandAssets.length > 0 && <div className="brand-asset-list">{brandAssets.map((asset) => <div className="brand-asset-row" key={asset.id}><FileText size={15} /><span>{asset.name}<small>{asset.sourceUrl ? `Proyecto: ${asset.sourceUrl} · ` : ""}{(asset.size / (1024 * 1024)).toFixed(1)} MB</small></span><button className="plain-icon" aria-label={`Quitar ${asset.name}`} onClick={() => void removeBrandAsset(asset)}><Trash2 size={14} /></button></div>)}</div>}
@@ -1050,8 +1057,8 @@ export default function Home() {
         <label className="field-label field-gap" htmlFor="post-caption">Texto de la publicación</label><textarea id="post-caption" className="caption-control" maxLength={2200} value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="¿Qué quieres compartir con tu comunidad?" /><div className="character-count">{caption.length} / 2.200 caracteres</div>
         <label className="field-label field-gap" htmlFor="media-type">Formato</label><select id="media-type" className="field-control" value={mediaType} onChange={(event) => { if (event.target.value !== mediaType) clearSelectedMedia(); setMediaType(event.target.value); }}><option>Imagen</option><option>Reel</option><option>Historia</option></select>
         <input ref={mediaInput} type="file" accept={mediaType === "Reel" ? "video/mp4" : "image/jpeg,image/png"} style={{ display: "none" }} onChange={(event) => selectMedia(event.target.files?.[0])} />
-        <div className="media-drop" role="button" tabIndex={0} onClick={() => mediaInput.current?.click()} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); mediaInput.current?.click(); } }}><span className="media-icon"><ImagePlus size={20} /></span><span><strong>{selectedMediaFile?.name ?? "Agrega una imagen o video"}</strong><small>{selectedMediaFile ? `${(selectedMediaFile.size / (1024 * 1024)).toFixed(1)} MB · ${uploadedMediaUrl ? "Cargado" : "Se cargará al guardar"}` : mediaType === "Reel" ? "Video MP4 · máximo 50 MB" : "JPG o PNG · máximo 15 MB antes de optimizar"}</small></span><ChevronRight size={16} /></div>
-        {selectedMediaFile && <button type="button" className="text-button media-remove" onClick={clearSelectedMedia}>Quitar archivo</button>}
+        <div className="media-drop" role="button" tabIndex={0} onClick={() => mediaInput.current?.click()} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); mediaInput.current?.click(); } }}><span className="media-icon"><ImagePlus size={20} /></span><span><strong>{selectedMediaFile?.name ?? (uploadedMediaUrl ? "Archivo listo" : "Agrega una imagen o video")}</strong><small>{selectedMediaFile ? `${(selectedMediaFile.size / (1024 * 1024)).toFixed(1)} MB · ${uploadedMediaUrl ? "Cargado" : "Se cargará al guardar"}` : uploadedMediaUrl ? "Toca para cambiarlo por otro" : mediaType === "Reel" ? "Video MP4 · máximo 50 MB" : "JPG o PNG · máximo 15 MB antes de optimizar"}</small></span><ChevronRight size={16} /></div>
+        {(selectedMediaFile || (uploadedMediaUrl && !editingPostId)) && <button type="button" className="text-button media-remove" onClick={clearSelectedMedia}>Quitar archivo</button>}
         {mediaPreview && (mediaType === "Reel" ? <video className="media-preview" src={mediaPreview} controls /> : <Image className="media-preview" src={mediaPreview} alt="Vista previa del contenido" width={1200} height={1200} unoptimized />)}
         <label className="field-label field-gap" htmlFor="post-schedule">Fecha y hora</label><input id="post-schedule" type="datetime-local" className="field-control" value={scheduledAt} onChange={(event) => setScheduledAt(event.target.value)} />
         <div className="schedule-hint"><Clock3 size={16} /><span>Las publicaciones y las historias de imagen se enviarán a la hora elegida, según la conexión y los permisos de cada cuenta.</span></div>
