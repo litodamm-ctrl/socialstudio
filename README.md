@@ -32,7 +32,7 @@ Registra los callbacks con tu dominio definitivo:
 
 - Instagram: https://tu-sitio.netlify.app/api/meta/callback (también INSTAGRAM_REDIRECT_URI).
 - Facebook: https://tu-sitio.netlify.app/api/meta/facebook/callback.
-- Google: https://tu-sitio.netlify.app/api/brands/drive/callback.
+- Google: https://tu-sitio.netlify.app/api/brands/drive/callback y, para YouTube Shorts, https://tu-sitio.netlify.app/api/youtube/callback.
 
 Facebook requiere autorizar la Página vinculada desde la ficha de marca. Instagram Login solo no da permiso de publicación en Facebook.
 
@@ -63,6 +63,10 @@ La sección "Biblioteca" reúne los archivos de Recursos de marca de todas las m
 - **Proyecto:** en las marcas con webs registradas (excepto D’Neyla y Manglar) el agente solo toma los archivos asignados al proyecto de cada pieza y los logos. La Biblioteca señala los archivos sin proyecto y permite asignarlo. El criterio está en `lib/library.ts` y debe coincidir con `lib/generate-creative.ts`.
 
 El agente trata cada foto como una foto real de la marca y crea la pieza a partir de ella; no hay una categoría de "solo inspiración".
+
+## YouTube Shorts
+
+La sección "YouTube Shorts" publica en el canal de cada marca los reels guardados en Social Studio. Se eligen uno o varios, se ajustan título, descripción y fecha, y `publish-background` los sube a la hora programada. Configuración, estados y límites: `docs/youtube.md`.
 
 ## Jefe de agentes
 

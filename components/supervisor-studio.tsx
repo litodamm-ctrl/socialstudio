@@ -245,6 +245,7 @@ export default function SupervisorStudio() {
                         <span className={brand.accounts.instagram ? styles.chipOn : styles.chipOff} title={brand.accounts.instagram ? `@${brand.accounts.instagram}` : "Instagram sin conectar"}>IG</span>
                         <span className={brand.accounts.facebook ? styles.chipOn : styles.chipOff} title={brand.accounts.facebook ?? "Facebook sin conectar"}>FB</span>
                         <span className={brand.accounts.tiktok ? styles.chipOn : styles.chipOff} title={brand.accounts.tiktok ?? "TikTok sin conectar"}>TT</span>
+                        <span className={brand.accounts.youtube ? styles.chipOn : styles.chipOff} title={brand.accounts.youtube ?? "YouTube sin conectar"}>YT</span>
                       </span></td>
                       <td><span className={`${styles.pill} ${pilot.tone}`} title={brand.autopilot.blockers.join(" ")}>{pilot.text}</span>{brand.production.failed > 0 && <small className={styles.failNote}>{brand.production.failed} con error</small>}</td>
                       <td>{dayLabel(brand.production.feedReadyThrough)}</td>
