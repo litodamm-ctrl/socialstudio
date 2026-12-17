@@ -1,5 +1,5 @@
 import { env } from "@/lib/runtime";
-import { encryptInstagramToken, metaHomeUrl } from "@/lib/meta";
+import { decryptInstagramToken, encryptInstagramToken, graphUrl, metaHomeUrl } from "@/lib/meta";
 import { ensureFacebookTables, facebookAppCredentials, matchPagesToInstagram } from "@/lib/facebook";
 
 type SavedState = { owner_id: string; brand: string };
@@ -47,10 +47,23 @@ export async function GET(request: Request) {
     const longToken = await longResponse.json() as OAuthToken;
     if (!longResponse.ok || !longToken.access_token) throw new Error(longToken.error?.message ?? "Facebook no pudo prolongar el acceso.");
 
-    const accountRows = await env.DB.prepare("SELECT brand, instagram_user_id, username FROM instagram_accounts WHERE owner_id = ? AND (? = '' OR brand = ?)")
-      .bind(saved.owner_id, saved.brand, saved.brand).all<{ brand: string; instagram_user_id: string; username: string }>();
-    const accounts = accountRows.results ?? [];
-    if (!accounts.length) return Response.redirect(metaHomeUrl("facebook_instagram_missing"), 303);
+    const accountRows = await env.DB.prepare("SELECT brand, instagram_user_id, username, encrypted_token FROM instagram_accounts WHERE owner_id = ? AND (? = '' OR brand = ?)")
+      .bind(saved.owner_id, saved.brand, saved.brand).all<{ brand: string; instagram_user_id: string; username: string; encrypted_token: string }>();
+    const rows = accountRows.results ?? [];
+    if (!rows.length) return Response.redirect(metaHomeUrl("facebook_instagram_missing"), 303);
+
+    // Instagram Login guardó el id propio de la app; la Página de Facebook informa el id profesional (user_id).
+    const accounts = await Promise.all(rows.map(async row => {
+      try {
+        const profileUrl = new URL(graphUrl("me"));
+        profileUrl.searchParams.set("fields", "user_id,username");
+        const response = await fetch(profileUrl, { headers: { Authorization: `Bearer ${await decryptInstagramToken(row.encrypted_token)}` } });
+        const profile = await response.json() as { user_id?: string | number; username?: string };
+        return { brand: row.brand, instagram_user_id: row.instagram_user_id, username: profile.username || row.username, professional_id: response.ok && profile.user_id ? String(profile.user_id) : "" };
+      } catch {
+        return { brand: row.brand, instagram_user_id: row.instagram_user_id, username: row.username, professional_id: "" };
+      }
+    }));
 
     // Todas las Páginas que administra la persona (Meta las entrega por páginas de resultados).
     // Si Meta no permite leer el usuario de Instagram (falta instagram_basic), se reintenta solo con el id.
@@ -73,7 +86,17 @@ export async function GET(request: Request) {
     const pages = await readPages("id,name,access_token,instagram_business_account{id,username}")
       .catch(() => readPages("id,name,access_token,instagram_business_account"));
     const matches = matchPagesToInstagram(pages, accounts);
-    if (!matches.length) return Response.redirect(metaHomeUrl("facebook_page_not_linked"), 303);
+    if (!matches.length) {
+      // Solo conteos, para saber si faltan Páginas, el Instagram vinculado o el id profesional.
+      console.error("Facebook Page match failed", JSON.stringify({
+        pages: pages.length,
+        pagesWithInstagram: pages.filter(page => page.instagram_business_account?.id).length,
+        pagesWithToken: pages.filter(page => page.access_token).length,
+        accounts: accounts.length,
+        accountsWithProfessionalId: accounts.filter(account => account.professional_id).length,
+      }));
+      return Response.redirect(metaHomeUrl("facebook_page_not_linked"), 303);
+    }
 
     const expiresAt = Date.now() + Math.max(0, Number(longToken.expires_in ?? 60 * 24 * 60 * 60)) * 1000;
     const now = Date.now();
