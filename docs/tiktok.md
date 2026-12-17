@@ -22,7 +22,7 @@ Social Studio permite conectar una cuenta de TikTok por marca y preparar una fot
 
 TikTok exige una auditoría para publicación pública. Sus Content Sharing Guidelines indican que las herramientas limitadas a uso interno/privado del propio equipo no son elegibles para Direct Post; la aprobación de una plataforma para una audiencia amplia depende de TikTok. Implementar OAuth no garantiza dicha aprobación. Si la modalidad de negocio no es elegible, será necesario un proveedor de publicación aprobado o completar las publicaciones en TikTok mediante otra integración permitida; no se deben ocultar estos límites ni marcar la app como aprobada sin autorización.
 
-Esta versión publica fotos individuales en el feed; no incluye videos ni historias. Las fotos del agente se etiquetan como IA. No se añade música automáticamente.
+Publica fotos individuales del feed y reels (MP4) mediante Direct Post con PULL_FROM_URL; no incluye historias. En los reels el texto del video admite 2.200 caracteres y se pueden permitir comentarios, dúos y stitch según lo que permita la cuenta. Las fotos del agente se etiquetan como IA. No se añade música automáticamente.
 
 ## Programación y seguridad
 
