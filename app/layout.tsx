@@ -12,7 +12,8 @@ export const metadata: Metadata = {
   icons: {
     icon: [{ url: "/favicon.svg", type: "image/svg+xml" }, { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
     shortcut: "/favicon.svg",
-    apple: "/icons/apple-touch-icon.png",
+    // El iPhone guarda el ícono una sola vez al agregar la app; ?v= obliga a pedir esta versión.
+    apple: [{ url: "/apple-touch-icon.png?v=2", sizes: "180x180", type: "image/png" }],
   },
 };
 
