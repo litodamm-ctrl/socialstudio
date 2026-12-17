@@ -124,7 +124,7 @@ class HttpR2Bucket {
     url.search = `${query}&X-Amz-Signature=${signature}`;
     return url.toString();
   }
-  private async request(method: string, key: string, body?: Uint8Array, metadata: Record<string, string> = {}) {
+  private async request(method: string, key: string, body?: Uint8Array, metadata: Record<string, string> = {}, unsigned: Record<string, string> = {}) {
     const url = this.objectUrl(key);
     const now = new Date();
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
@@ -152,6 +152,7 @@ class HttpR2Bucket {
       Authorization: `AWS4-HMAC-SHA256 Credential=${this.accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
     });
     for (const [name, value] of Object.entries(metadata)) headers.set(name, value);
+    for (const [name, value] of Object.entries(unsigned)) headers.set(name, value);
     return fetch(url, { method, headers, body: body ? new Blob([new Uint8Array(body)]) : undefined, cache: "no-store" });
   }
   private object(response: Response): R2ObjectLike {
@@ -184,8 +185,9 @@ class HttpR2Bucket {
     if (!response.ok) throw new Error(`Cloudflare R2 upload failed: HTTP ${response.status} ${await response.text()}`);
     return this.object(response);
   }
-  async get(key: string) {
-    const response = await this.request("GET", key);
+  async get(key: string, options: { range?: { offset: number; length: number } } = {}) {
+    const range = options.range ? { range: `bytes=${options.range.offset}-${options.range.offset + options.range.length - 1}` } : undefined;
+    const response = await this.request("GET", key, undefined, {}, range);
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`Cloudflare R2 read failed: HTTP ${response.status}`);
     return this.object(response);

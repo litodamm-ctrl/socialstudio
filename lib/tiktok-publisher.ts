@@ -1,6 +1,6 @@
 import {env} from '@/lib/runtime';
 import {TikTokRejected,ensureTikTok,tiktokAccess,tiktokApi,tiktokOrigin,tiktokAudited,type TikTokAccount} from './tiktok';
-import {photoPostBody,type TikTokPostOptions,type TikTokCreator} from './tiktok-policy';
+import {directPostRequest,type TikTokPostOptions,type TikTokCreator} from './tiktok-policy';
 export async function processDueTikTokPublications(db:D1Database) {
  if(!process.env.TIKTOK_CLIENT_KEY||!process.env.TIKTOK_CLIENT_SECRET)return;
  await ensureTikTok(db);const now=Date.now();const claim=crypto.randomUUID();
@@ -24,16 +24,17 @@ export async function processDueTikTokPublications(db:D1Database) {
      const creator=await tiktokApi<TikTokCreator>('post/publish/creator_info/query/',token,{});
      if(!creator.privacy_level_options.includes(options.privacy) || (!tiktokAudited()&&options.privacy!=='SELF_ONLY') || (creator.comment_disabled&&options.allowComments))throw new Error('Los permisos de publicación cambiaron. Revisa la privacidad y los comentarios.');
      if(process.env.TIKTOK_MEDIA_DOMAIN_VERIFIED!=='true')throw new Error('Falta verificar el dominio multimedia con TikTok.');
-     const source=await db.prepare(`SELECT p.id FROM posts p JOIN brand_registry b ON b.owner_id=p.owner_id AND b.name=p.brand WHERE p.id=? AND p.owner_id=? AND p.media_url=? AND p.media_type='Imagen' AND b.id=? AND b.active=1`).bind(job.post_id,job.owner_id,job.media_url,job.brand_id).first();
-     if(!source)throw new Error('La foto original fue cambiada o eliminada. Revisa el contenido antes de publicarlo.');
+     const source=await db.prepare(`SELECT p.id FROM posts p JOIN brand_registry b ON b.owner_id=p.owner_id AND b.name=p.brand WHERE p.id=? AND p.owner_id=? AND p.media_url=? AND p.media_type=? AND b.id=? AND b.active=1`).bind(job.post_id,job.owner_id,job.media_url,options.media==='video'?'Reel':'Imagen',job.brand_id).first();
+     if(!source)throw new Error('La pieza original fue cambiada o eliminada. Revisa el contenido antes de publicarlo.');
      const mediaId=job.media_url.match(/^\/api\/media\/([a-f0-9-]{36})$/i)?.[1];
      const media=mediaId&&env.BUCKET?await env.BUCKET.head(`media/${mediaId}`):null;
-     if(!media || media.customMetadata?.ownerId!==job.owner_id)throw new Error('La foto original ya no está disponible.');
+     if(!media || media.customMetadata?.ownerId!==job.owner_id)throw new Error('El archivo original ya no está disponible.');
      const reserved=await db.prepare(`UPDATE tiktok_jobs SET status='sending',lease_until=?,updated_at=? WHERE id=? AND owner_id=? AND status='queued'
        AND EXISTS(SELECT 1 FROM tiktok_accounts WHERE id=tiktok_jobs.account_id AND owner_id=tiktok_jobs.owner_id AND open_id=tiktok_jobs.open_id AND active=1) RETURNING id`).bind(Date.now()+300_000,Date.now(),job.id,job.owner_id).first();
      if(!reserved)continue;
      sent=true;
-     const result=await tiktokApi<{publish_id:string}>('post/publish/content/init/',token,photoPostBody(options,`${tiktokOrigin()}/api/tiktok/media/${job.media_token}`,Boolean(job.is_aigc)));
+     const request=directPostRequest(options,`${tiktokOrigin()}/api/tiktok/media/${job.media_token}`,Boolean(job.is_aigc));
+     const result=await tiktokApi<{publish_id:string}>(request.path,token,request.body);
      if(!result.publish_id)throw new Error('TikTok no confirmó el identificador de envío.');
      publishId=result.publish_id;
      await db.prepare("UPDATE tiktok_jobs SET status='processing',publish_id=?,error=NULL,updated_at=? WHERE id=? AND status='sending'").bind(publishId,Date.now(),job.id).run();
