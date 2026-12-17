@@ -4,6 +4,7 @@ import TikTokStudio from "@/components/tiktok-studio";
 import SeoStudio from "@/components/seo-studio";
 import SupervisorStudio from "@/components/supervisor-studio";
 import LibraryStudio from "@/components/library-studio";
+import YouTubeStudio from "@/components/youtube-studio";
 import InstallApp from "@/components/install-app";
 import { isManglar, MANGLAR_ESSENCE } from "@/lib/manglar-preset";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +28,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CirclePlus,
+  Clapperboard,
   Clock3,
   ImagePlus,
   FileText,
@@ -121,11 +123,12 @@ const navItems = [
   { label: "Calendario", icon: CalendarDays, active: true },
   { label: "Publicaciones", icon: Layers3 },
   { label: "Biblioteca", icon: LayoutGrid },
+  { label: "YouTube Shorts", icon: Clapperboard },
   { label: "SEO y Google", icon: Globe },
   { label: "Jefe de agentes", icon: Bot },
 ];
-const SECTION_BY_LABEL: Record<string, string> = { "Calendario": "calendar", "Biblioteca": "library", "SEO y Google": "seo", "Jefe de agentes": "supervisor" };
-const SECTION_TITLES: Record<string, string> = { calendar: "Calendario", library: "Biblioteca", seo: "SEO y Google", supervisor: "Jefe de agentes" };
+const SECTION_BY_LABEL: Record<string, string> = { "Calendario": "calendar", "Biblioteca": "library", "YouTube Shorts": "youtube", "SEO y Google": "seo", "Jefe de agentes": "supervisor" };
+const SECTION_TITLES: Record<string, string> = { calendar: "Calendario", library: "Biblioteca", youtube: "YouTube Shorts", seo: "SEO y Google", supervisor: "Jefe de agentes" };
 
 function brandFor(name: string, availableBrands: Array<{ name: string; color: string; initials: string; handle: string }>) {
   return availableBrands.find((brand) => brand.name === name) ?? availableBrands[0] ?? { name, color: "#557b66", initials: "?", handle: "" };
@@ -157,7 +160,7 @@ export default function Home() {
     const timer = setInterval(() => void refresh(), 5 * 60_000);
     return () => clearInterval(timer);
   }, [section]);
-  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("section"); if (requested === "library" || requested === "seo" || requested === "supervisor") setSection(requested); }, []);
+  useEffect(() => { const requested = new URLSearchParams(window.location.search).get("section"); if (requested && Object.hasOwn(SECTION_TITLES, requested)) setSection(requested); }, []);
   const [brands, setBrands] = useState<Brand[]>(defaultBrands.map((item, index) => ({ id: `seed-${index}`, ...item, active: true, essence: "", websiteUrl: "", websiteUrls: [], driveFolderUrl: "", driveConnected: false, instagramStyle: true, autoSchedule: false, autoCrosspost: false, postingDays: [0, 1, 2, 3, 4, 5, 6], preferredTime: "18:00", storyTime: "09:00", autoStories: true, automationStatus: null })));
   const [archivedBrands, setArchivedBrands] = useState<Brand[]>([]);
   const [week, setWeek] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
@@ -914,7 +917,7 @@ export default function Home() {
         </header>
 
         <div className="content-wrap">
-          {section === "seo" ? <SeoStudio manageBrands={() => void openBrandManager()} /> : section === "supervisor" ? <SupervisorStudio /> : section === "library" ? <LibraryStudio brands={brands} notify={notifyBriefly} compose={composeWithMedia} /> : <>
+          {section === "seo" ? <SeoStudio manageBrands={() => void openBrandManager()} /> : section === "supervisor" ? <SupervisorStudio /> : section === "library" ? <LibraryStudio brands={brands} notify={notifyBriefly} compose={composeWithMedia} /> : section === "youtube" ? <YouTubeStudio brands={brands} posts={posts} /> : <>
           <div className="page-heading">
             <div><div className="eyebrow"><span className="eyebrow-line" /> PLANIFICACIÓN DE CONTENIDO</div><h1>Calendario</h1><p>Organiza lo que vas a compartir en Instagram.</p></div>
             <button className="primary-button" onClick={openComposer}><CirclePlus size={18} /> Crear publicación</button>

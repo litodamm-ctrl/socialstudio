@@ -12,7 +12,7 @@ export type BrandReport = {
   name: string;
   color: string;
   initials: string;
-  accounts: { instagram: string | null; instagramExpiresAt: string | null; facebook: string | null; tiktok: string | null };
+  accounts: { instagram: string | null; instagramExpiresAt: string | null; facebook: string | null; tiktok: string | null; youtube: string | null };
   autopilot: {
     enabled: boolean;
     stories: boolean;
@@ -55,6 +55,7 @@ export type BrandReport = {
     recentErrors: string[];
   };
   tiktok: { queued: number; failedLast7: number; publishedLast7: number };
+  youtube: { queued: number; failedLast7: number; publishedLast7: number };
   calendarRefresh: { pending: number; failed: number };
 };
 export type ProductionSnapshot = {
@@ -116,12 +117,13 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
   const weekAgo = now - 7 * DAY_MS;
   const windowStart = new Date(now - 2 * DAY_MS).toISOString();
   const windowEnd = new Date(now + 31 * DAY_MS).toISOString();
-  const [brands, instagram, facebook, tiktokAccounts, slots, generated, failures, cycles, upcoming, drafts, jobs, tiktokJobs, refresh, workers, actions] = await Promise.all([
+  const [brands, instagram, facebook, tiktokAccounts, youtubeAccounts, slots, generated, failures, cycles, upcoming, drafts, jobs, tiktokJobs, youtubeJobs, refresh, workers, actions] = await Promise.all([
     rows(db, `SELECT id, name, color, initials, auto_schedule, auto_stories, posting_days, preferred_time, story_time,
       length(trim(brand_essence)) AS essence_length FROM brand_registry WHERE owner_id = ? AND active = 1 ORDER BY name`, ownerId),
     rows(db, "SELECT brand, username, token_expires_at FROM instagram_accounts WHERE owner_id = ?", ownerId),
     rows(db, "SELECT brand, page_name FROM facebook_accounts WHERE owner_id = ?", ownerId),
     rows(db, "SELECT brand_id, nickname FROM tiktok_accounts WHERE owner_id = ? AND active = 1", ownerId),
+    rows(db, "SELECT brand_id, title FROM youtube_accounts WHERE owner_id = ? AND active = 1", ownerId),
     rows(db, `SELECT brand_id, status, media_type, COUNT(*) AS total, MIN(local_date) AS first_date, MAX(local_date) AS last_date
       FROM autopilot_slots WHERE owner_id = ? AND local_date >= ? GROUP BY brand_id, status, media_type`, ownerId, today),
     rows(db, "SELECT brand_id, MAX(updated_at) AS last_at FROM autopilot_slots WHERE owner_id = ? AND status = 'completed' GROUP BY brand_id", ownerId),
@@ -135,6 +137,7 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
     rows(db, `SELECT p.brand, j.status, j.facebook_status, j.last_error, j.facebook_error, j.updated_at FROM instagram_publish_jobs j
       JOIN posts p ON p.id = j.post_id WHERE j.owner_id = ? AND j.updated_at >= ? ORDER BY j.updated_at DESC LIMIT 600`, ownerId, weekAgo),
     rows(db, "SELECT brand_id, status, updated_at FROM tiktok_jobs WHERE owner_id = ? AND (updated_at >= ? OR status = 'queued') LIMIT 300", ownerId, weekAgo),
+    rows(db, "SELECT brand_id, status, updated_at FROM youtube_jobs WHERE owner_id = ? AND (updated_at >= ? OR status = 'queued') LIMIT 600", ownerId, weekAgo),
     rows(db, "SELECT brand_id, status, COUNT(*) AS total FROM calendar_refresh WHERE owner_id = ? GROUP BY brand_id, status", ownerId),
     rows(db, "SELECT COUNT(*) AS total FROM autopilot_worker WHERE lease_until > ?", now),
     rows(db, `SELECT summary, status, result, updated_at FROM supervisor_actions WHERE owner_id = ? AND updated_at >= ?
@@ -151,6 +154,7 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
     const ig = instagram.find(row => row.brand === name);
     const fb = facebook.find(row => row.brand === name);
     const tt = tiktokAccounts.find(row => row.brand_id === id);
+    const yt = youtubeAccounts.find(row => row.brand_id === id);
     const enabled = num(brand.auto_schedule) === 1;
     const stories = num(brand.auto_stories) === 1;
     const postingDays = parseDays(brand.posting_days);
@@ -196,6 +200,7 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
       row.facebook_status === "failed" ? `Facebook: ${shortError(row.facebook_error)}` : "",
     ]).filter(Boolean))].slice(0, 4);
     const brandTikTok = tiktokJobs.filter(row => row.brand_id === id);
+    const brandYouTube = youtubeJobs.filter(row => row.brand_id === id);
     const brandRefresh = refresh.filter(row => row.brand_id === id);
 
     const report: BrandReport = {
@@ -205,6 +210,7 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
         instagramExpiresAt: ig ? iso(num(ig.token_expires_at)) : null,
         facebook: fb ? text(fb.page_name) : null,
         tiktok: tt ? text(tt.nickname) : null,
+        youtube: yt ? text(yt.title) : null,
       },
       autopilot: {
         enabled, stories, postingDays, running, blockers,
@@ -236,6 +242,11 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
         failedLast7: brandTikTok.filter(row => row.status === "failed" && num(row.updated_at) >= weekAgo).length,
         publishedLast7: brandTikTok.filter(row => row.status === "published" && num(row.updated_at) >= weekAgo).length,
       },
+      youtube: {
+        queued: brandYouTube.filter(row => row.status === "queued").length,
+        failedLast7: brandYouTube.filter(row => ["failed", "uncertain"].includes(text(row.status)) && num(row.updated_at) >= weekAgo).length,
+        publishedLast7: brandYouTube.filter(row => row.status === "published" && num(row.updated_at) >= weekAgo).length,
+      },
       calendarRefresh: {
         pending: brandRefresh.filter(row => ["pending", "processing"].includes(text(row.status))).reduce((total, row) => total + num(row.total), 0),
         failed: brandRefresh.filter(row => row.status === "failed").reduce((total, row) => total + num(row.total), 0),
@@ -254,6 +265,7 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
     if (running && gaps.length) alerts.push({ level: "warning", brand: name, message: `${plural(gaps.length, "día de publicación", "días de publicación")} de las próximas dos semanas ${gaps.length === 1 ? "no tiene" : "no tienen"} contenido programado completo (desde el ${spanishDay(gaps[0])}).` });
     if (report.publishing.facebookFailedLast7) alerts.push({ level: "info", brand: name, message: `${plural(report.publishing.facebookFailedLast7, "réplica en Facebook falló", "réplicas en Facebook fallaron")} en los últimos 7 días.` });
     if (report.tiktok.failedLast7) alerts.push({ level: "info", brand: name, message: `${plural(report.tiktok.failedLast7, "publicación de TikTok falló", "publicaciones de TikTok fallaron")} en los últimos 7 días.` });
+    if (report.youtube.failedLast7) alerts.push({ level: "warning", brand: name, message: `${plural(report.youtube.failedLast7, "Short de YouTube no se publicó o quedó", "Shorts de YouTube no se publicaron o quedaron")} por confirmar en los últimos 7 días.` });
   }
 
   const creditErrors = failures.some(row => CREDITS.test(text(row.last_error))) || jobs.some(row => CREDITS.test(text(row.last_error)));
@@ -290,7 +302,7 @@ export async function collectProductionSnapshot(db: D1Database, ownerId: string,
 
 export const SUPERVISOR_INSTRUCTIONS = [
   "Eres el Jefe de agentes de Social Studio, la app de David para crear y programar contenido de sus marcas.",
-  "Supervisas a todos los agentes, sin importar qué cuentas estén vinculadas: el agente creativo (crea imagen y copy de cada pieza), el piloto automático (prepara el calendario de cada marca y genera publicaciones de feed e historias), el publicador de Instagram con réplica en Facebook, el publicador de TikTok y la renovación de calendario.",
+  "Supervisas a todos los agentes, sin importar qué cuentas estén vinculadas: el agente creativo (crea imagen y copy de cada pieza), el piloto automático (prepara el calendario de cada marca y genera publicaciones de feed e historias), el publicador de Instagram con réplica en Facebook, el publicador de TikTok, el publicador de YouTube Shorts y la renovación de calendario.",
   "Recibes un informe de estado en JSON tomado de la base de datos en el momento de la pregunta. Explica cómo va la fabricación y publicación del contenido.",
   "Responde en español de Colombia, directo y concreto: empieza por la conclusión y da cifras, fechas y nombres de marca. Fechas como '9 de diciembre'; horas en Bogotá.",
   "Basa cada afirmación solo en el informe y en lo que devuelvan tus herramientas. Si un dato no está, consúltalo con una herramienta o dilo. Cuando propongas una causa que los datos no confirman, preséntala como probable.",
@@ -298,7 +310,7 @@ export const SUPERVISOR_INSTRUCTIONS = [
   "Herramientas de consulta (se ejecutan al instante): ver_publicaciones, ver_errores y ver_marca. Úsalas cuando la pregunta pida detalle que el informe no trae, por ejemplo qué copy sale un día, el error exacto de una pieza o el id de una publicación.",
   "Herramientas de acción (reintentar_piezas_fallidas, pausar_piloto, activar_piloto, cambiar_historias, cambiar_horario, rellenar_huecos, generar_pieza, reprogramar_publicacion, reintentar_publicacion, cancelar_publicacion): NO ejecutan nada. Crean una propuesta que David confirma con un botón debajo de tu respuesta. Nunca digas que algo ya se hizo; di que quedó propuesto para que lo confirme.",
   "Propón acciones cuando David te pida hacer algo o cuando resuelvan claramente un problema del informe. Máximo 5 propuestas por respuesta, sin repetir propuestas que ya estén pendientes. Si una herramienta devuelve error, explica el motivo y qué debe hacer David. Advierte cuando una acción usa créditos de IA.",
-  "Hay cosas que solo David puede hacer en Gestionar marcas: conectar o reconectar Instagram, Facebook, TikTok y Drive, escribir la esencia de marca y usar 'Recuperar calendario del agente' o 'Renovar feed con otras imágenes'. Los créditos de IA se recargan en la cuenta del proveedor de IA.",
+  "Hay cosas que solo David puede hacer en Gestionar marcas: conectar o reconectar Instagram, Facebook, TikTok y Drive, escribir la esencia de marca y usar 'Recuperar calendario del agente' o 'Renovar feed con otras imágenes'. El canal de YouTube se conecta y los Shorts se programan en la sección YouTube Shorts. Los créditos de IA se recargan en la cuenta del proveedor de IA.",
   "Sé breve. Usa una lista solo cuando hables de varias marcas o varios problemas. No repitas el informe completo.",
 ].join("\n");
 
