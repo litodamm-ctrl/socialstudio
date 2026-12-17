@@ -54,6 +54,16 @@ Las referencias se rotan por fecha: hasta 100 archivos adjuntos y 300 archivos d
 
 Social Studio se puede instalar como app en el PC desde Chrome o Edge: aparece el botón "Instalar app" en la barra superior, o el icono de instalar en la barra de direcciones. Usa `app/manifest.ts`, los iconos de `public/icons/` y un service worker mínimo (`public/sw.js`) que solo muestra `offline.html` sin conexión; no guarda datos ni respuestas de la API. Esos archivos son públicos en `proxy.ts` porque el navegador los pide sin sesión.
 
+## Biblioteca
+
+La sección "Biblioteca" reúne los archivos de Recursos de marca de todas las marcas activas (`/api/library`): miniaturas, filtros por marca y tipo, búsqueda, carga de varios archivos, borrado y cuántas veces el agente usó cada foto como imagen principal. Las fotos que el agente lee de la web, Google Drive o Instagram no se guardan ahí.
+
+- **Miniaturas:** se generan la primera vez que se ven y quedan en R2 bajo `brand-thumbs/`; al borrar el archivo se borra también su miniatura.
+- **Usar en publicación o historia:** copia la foto como medio nuevo en JPG y abre el editor. Instagram solo acepta en el feed proporciones entre 4:5 y 1.91:1: si la foto se sale por poco se recorta un borde (máximo 10 %) y, si no, queda completa sobre un fondo desenfocado. El editor avisa y muestra el resultado antes de guardar.
+- **Proyecto:** en las marcas con webs registradas (excepto D’Neyla y Manglar) el agente solo toma los archivos asignados al proyecto de cada pieza y los logos. La Biblioteca señala los archivos sin proyecto y permite asignarlo. El criterio está en `lib/library.ts` y debe coincidir con `lib/generate-creative.ts`.
+
+El agente trata cada foto como una foto real de la marca y crea la pieza a partir de ella; no hay una categoría de "solo inspiración".
+
 ## Jefe de agentes
 
 La sección "Jefe de agentes" supervisa a todos los agentes (creativo, piloto automático, publicadores de Instagram, Facebook y TikTok, y renovación de calendario) para todas las marcas activas, tengan o no cuentas vinculadas. `lib/supervisor.ts` arma el informe de estado desde la base de datos: piezas por generar y con error, hasta qué fecha hay contenido listo, días sin contenido en las próximas dos semanas, publicaciones de los últimos 7 días, piezas atascadas y accesos por vencer. El informe, las alertas y el contador del menú se calculan sin IA.
