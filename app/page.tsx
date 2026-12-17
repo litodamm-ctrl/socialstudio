@@ -313,6 +313,7 @@ export default function Home() {
     const messages: Record<string, string> = {
       connected: "Cuenta de Instagram conectada.",
       facebook_connected: "Página de Facebook vinculada. Las próximas publicaciones de esta marca también se enviarán a Facebook.",
+      facebook_connected_some: "Vinculamos las Páginas de Facebook que encontramos. Las marcas sin Página vinculada en Meta siguen solo en Instagram.",
       facebook_config_missing: "Agrega Facebook Login a la app de Meta y registra /api/meta/facebook/callback como URI de redirección.",
       facebook_page_not_linked: "No encontramos una Página de Facebook vinculada a esta cuenta de Instagram. Vincúlala en Meta Business Suite y vuelve a conectar.",
       facebook_instagram_missing: "Conecta primero Instagram para asociar la Página de Facebook correcta.",
@@ -333,7 +334,7 @@ export default function Home() {
       window.history.replaceState({}, "", window.location.pathname);
       const showToast = window.setTimeout(() => setToast(messages[result]), 0);
       const hideToast = window.setTimeout(() => setToast(""), 6500);
-      const refreshPosts = ["connected", "facebook_connected"].includes(result) ? window.setTimeout(() => void reloadPosts(), 0) : undefined;
+      const refreshPosts = ["connected", "facebook_connected", "facebook_connected_some"].includes(result) ? window.setTimeout(() => void reloadPosts(), 0) : undefined;
       return () => {
         window.clearTimeout(showToast);
         window.clearTimeout(hideToast);

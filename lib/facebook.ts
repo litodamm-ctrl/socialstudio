@@ -1,3 +1,5 @@
+import { env } from "./runtime";
+
 export const FACEBOOK_TABLES_SQL = [
   `CREATE TABLE IF NOT EXISTS facebook_oauth_states (
     state TEXT PRIMARY KEY, owner_id TEXT NOT NULL, brand TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
@@ -13,3 +15,29 @@ export async function ensureFacebookTables(db: D1Database) {
   for (const sql of FACEBOOK_TABLES_SQL) await db.prepare(sql).run();
 }
 
+
+
+/**
+ * Facebook Login usa el identificador de la app de Meta, que no es el de "Instagram API with Instagram Login".
+ * FACEBOOK_APP_ID/FACEBOOK_APP_SECRET tienen prioridad; los de Instagram quedan como respaldo para instalaciones antiguas.
+ */
+export function facebookAppCredentials() {
+  const appId = env.FACEBOOK_APP_ID || env.INSTAGRAM_APP_ID || "";
+  const appSecret = env.FACEBOOK_APP_SECRET || env.INSTAGRAM_APP_SECRET || "";
+  return appId && appSecret ? { appId, appSecret, configId: env.FACEBOOK_LOGIN_CONFIG_ID || "" } : null;
+}
+
+type PageCandidate = { id: string; name: string; access_token?: string; instagram_business_account?: { id?: string; username?: string } };
+type InstagramCandidate = { brand: string; instagram_user_id: string; username: string };
+
+/** Empareja cada cuenta de Instagram conectada con la Página de Facebook vinculada (por id o, si no coincide, por usuario). */
+export function matchPagesToInstagram<P extends PageCandidate, I extends InstagramCandidate>(pages: P[], accounts: I[]) {
+  const matches: Array<{ account: I; page: P }> = [];
+  for (const account of accounts) {
+    const username = account.username.trim().toLowerCase();
+    const page = pages.find(item => item.access_token && item.instagram_business_account?.id === account.instagram_user_id)
+      ?? pages.find(item => item.access_token && Boolean(username) && item.instagram_business_account?.username?.trim().toLowerCase() === username);
+    if (page) matches.push({ account, page });
+  }
+  return matches;
+}
