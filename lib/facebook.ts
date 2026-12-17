@@ -28,14 +28,18 @@ export function facebookAppCredentials() {
 }
 
 type PageCandidate = { id: string; name: string; access_token?: string; instagram_business_account?: { id?: string; username?: string } };
-type InstagramCandidate = { brand: string; instagram_user_id: string; username: string };
+type InstagramCandidate = { brand: string; instagram_user_id: string; username: string; professional_id?: string };
 
-/** Empareja cada cuenta de Instagram conectada con la Página de Facebook vinculada (por id o, si no coincide, por usuario). */
+/**
+ * Empareja cada cuenta de Instagram conectada con la Página de Facebook vinculada (por id o, si no coincide, por usuario).
+ * Instagram Login guarda un id propio de la app; la Página informa el id profesional (user_id), así que se aceptan los dos.
+ */
 export function matchPagesToInstagram<P extends PageCandidate, I extends InstagramCandidate>(pages: P[], accounts: I[]) {
   const matches: Array<{ account: I; page: P }> = [];
   for (const account of accounts) {
     const username = account.username.trim().toLowerCase();
-    const page = pages.find(item => item.access_token && item.instagram_business_account?.id === account.instagram_user_id)
+    const ids = new Set([account.instagram_user_id, account.professional_id].filter(Boolean));
+    const page = pages.find(item => item.access_token && ids.has(item.instagram_business_account?.id ?? ""))
       ?? pages.find(item => item.access_token && Boolean(username) && item.instagram_business_account?.username?.trim().toLowerCase() === username);
     if (page) matches.push({ account, page });
   }
