@@ -53,21 +53,25 @@ export async function GET(request: Request) {
     if (!accounts.length) return Response.redirect(metaHomeUrl("facebook_instagram_missing"), 303);
 
     // Todas las Páginas que administra la persona (Meta las entrega por páginas de resultados).
-    const pages: ManagedPage[] = [];
-    let next: string | undefined = (() => {
-      const url = new URL(`https://graph.facebook.com/${version}/me/accounts`);
-      url.searchParams.set("fields", "id,name,access_token,instagram_business_account{id,username}");
-      url.searchParams.set("limit", "100");
-      url.searchParams.set("access_token", longToken.access_token);
-      return url.toString();
-    })();
-    for (let round = 0; next && round < 10; round++) {
-      const response = await fetch(next);
-      const batch = await response.json() as ManagedPages;
-      if (!response.ok) throw new Error(batch.error?.message ?? "No se pudieron consultar las Páginas.");
-      pages.push(...(batch.data ?? []));
-      next = batch.paging?.next;
-    }
+    // Si Meta no permite leer el usuario de Instagram (falta instagram_basic), se reintenta solo con el id.
+    const readPages = async (fields: string) => {
+      const found: ManagedPage[] = [];
+      const first = new URL(`https://graph.facebook.com/${version}/me/accounts`);
+      first.searchParams.set("fields", fields);
+      first.searchParams.set("limit", "100");
+      first.searchParams.set("access_token", longToken.access_token!);
+      let next: string | undefined = first.toString();
+      for (let round = 0; next && round < 10; round++) {
+        const response = await fetch(next);
+        const batch = await response.json() as ManagedPages;
+        if (!response.ok) throw new Error(batch.error?.message ?? "No se pudieron consultar las Páginas.");
+        found.push(...(batch.data ?? []));
+        next = batch.paging?.next;
+      }
+      return found;
+    };
+    const pages = await readPages("id,name,access_token,instagram_business_account{id,username}")
+      .catch(() => readPages("id,name,access_token,instagram_business_account"));
     const matches = matchPagesToInstagram(pages, accounts);
     if (!matches.length) return Response.redirect(metaHomeUrl("facebook_page_not_linked"), 303);
 
