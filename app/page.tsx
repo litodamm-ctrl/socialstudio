@@ -315,6 +315,8 @@ export default function Home() {
     const result = params.get("meta");
     const messages: Record<string, string> = {
       connected: "Cuenta de Instagram conectada.",
+      renewed: `Permisos de Instagram renovados para @${(params.get("ig_username") || "la cuenta").slice(0, 60)}. La cuenta sigue conectada y ya puede dar estadísticas.`,
+      renew_wrong_account: `Entraste con @${(params.get("ig_username") || "otra cuenta").slice(0, 60)}, pero esta marca usa @${(params.get("expected_username") || "otra cuenta").slice(0, 60)}. No cambiamos nada: renueva de nuevo entrando con @${(params.get("expected_username") || "la cuenta de la marca").slice(0, 60)}.`,
       facebook_connected: "Página de Facebook vinculada. Las próximas publicaciones de esta marca también se enviarán a Facebook.",
       facebook_connected_some: "Vinculamos las Páginas de Facebook que encontramos. Las marcas sin Página vinculada en Meta siguen solo en Instagram.",
       facebook_config_missing: "Agrega Facebook Login a la app de Meta y registra /api/meta/facebook/callback como URI de redirección.",
@@ -337,7 +339,7 @@ export default function Home() {
       window.history.replaceState({}, "", window.location.pathname);
       const showToast = window.setTimeout(() => setToast(messages[result]), 0);
       const hideToast = window.setTimeout(() => setToast(""), 6500);
-      const refreshPosts = ["connected", "facebook_connected", "facebook_connected_some"].includes(result) ? window.setTimeout(() => void reloadPosts(), 0) : undefined;
+      const refreshPosts = ["connected", "renewed", "facebook_connected", "facebook_connected_some"].includes(result) ? window.setTimeout(() => void reloadPosts(), 0) : undefined;
       return () => {
         window.clearTimeout(showToast);
         window.clearTimeout(hideToast);
@@ -630,10 +632,10 @@ export default function Home() {
     finally { setBrandBusy(false); }
   }
 
-  function connectAccount(accountBrand: string) {
+  function connectAccount(accountBrand: string, renew = false) {
     // OAuth must navigate the whole browser to the route that starts Meta's redirect flow.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = `/api/meta/connect?brand=${encodeURIComponent(accountBrand)}`;
+    window.location.href = `/api/meta/connect?brand=${encodeURIComponent(accountBrand)}${renew ? "&renew=1" : ""}`;
   }
 
   function connectFacebookAccount(accountBrand: string) {
@@ -977,7 +979,7 @@ export default function Home() {
 
             <aside className="accounts-panel"><div className="panel-heading"><div><h2>Cuentas</h2><p>Canales para publicar</p></div><button className="text-button manage-brands-inline" onClick={() => void openBrandManager()}>Gestionar marcas</button></div>
               {connectionMove && <div className="brand-add-box"><strong>Mover @{connectedAccounts[connectionMove.brand]} desde {connectionMove.brand}</strong><label className="field-label" htmlFor="connection-target">Marca de destino</label><select id="connection-target" className="field-control" value={connectionMove.target} onChange={event => setConnectionMove({ ...connectionMove, target: event.target.value })}><option value="">Selecciona una marca</option>{brands.filter(item => item.name !== connectionMove.brand && !connectedAccounts[item.name]).map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select><p className="field-hint">Se pausarán los pilotos de ambas marcas y sus publicaciones programadas quedarán como borradores en su marca original. Facebook deberá conectarse nuevamente.</p><button type="button" className="primary-button" disabled={brandBusy || !connectionMove.target} onClick={() => void manageConnection(connectionMove.brand, connectionMove.target)}>Mover cuenta</button><button type="button" className="secondary-button" disabled={brandBusy} onClick={() => setConnectionMove(null)}>Cancelar</button></div>}
-              <div className="account-connect-list">{brands.map((item) => <div className="account-connect-row" key={item.name}><span className="account-dot" style={{ background: item.color }}>{item.initials}</span><span className="account-connect-copy"><strong>{item.name}</strong><small>{connectedAccounts[item.name] ? `@${connectedAccounts[item.name]}` : item.handle}</small></span>{connectedAccounts[item.name] ? <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}><span className="connected-label">Conectada</span><button type="button" className="connect-mini" disabled={brandBusy} onClick={() => setConnectionMove({ brand: item.name, target: "" })}>Cambiar de marca</button><button type="button" className="connect-mini" disabled={brandBusy} onClick={() => void manageConnection(item.name)}>Desconectar</button></div> : <button className="connect-mini" onClick={() => connectAccount(item.name)}><Link2 size={14} /> Conectar</button>}</div>)}</div>
+              <div className="account-connect-list">{brands.map((item) => <div className="account-connect-row" key={item.name}><span className="account-dot" style={{ background: item.color }}>{item.initials}</span><span className="account-connect-copy"><strong>{item.name}</strong><small>{connectedAccounts[item.name] ? `@${connectedAccounts[item.name]}` : item.handle}</small></span>{connectedAccounts[item.name] ? <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}><span className="connected-label">Conectada</span><button type="button" className="connect-mini" disabled={brandBusy} title="Vuelve a autorizar esta cuenta en Instagram sin desconectarla" onClick={() => connectAccount(item.name, true)}>Renovar permisos</button><button type="button" className="connect-mini" disabled={brandBusy} onClick={() => void manageConnection(item.name)}>Desconectar</button></div> : <button className="connect-mini" onClick={() => connectAccount(item.name)}><Link2 size={14} /> Conectar</button>}</div>)}</div>
               <div className="account-note"><Sparkles size={16} /><span>{connectedBrands.length ? "Publicación automática activa para imágenes y Reels." : "Conecta una cuenta profesional de Instagram para activar la publicación automática."}</span></div>
             </aside>
           </section>

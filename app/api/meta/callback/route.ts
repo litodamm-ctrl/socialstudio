@@ -78,6 +78,18 @@ export async function GET(request: Request) {
       return Response.redirect(destination.toString(), 303);
     }
 
+    const renewing = state.endsWith(".renew");
+    if (renewing) {
+      const current = await env.DB.prepare("SELECT instagram_user_id, username FROM instagram_accounts WHERE owner_id = ? AND brand = ?")
+        .bind(savedState.owner_id, savedState.brand).first<{ instagram_user_id: string; username: string }>();
+      if (current && current.instagram_user_id !== instagramUserId) {
+        const destination = new URL(metaHomeUrl("renew_wrong_account"));
+        destination.searchParams.set("ig_username", profile.username);
+        destination.searchParams.set("expected_username", current.username);
+        return Response.redirect(destination.toString(), 303);
+      }
+    }
+
     const encryptedToken = await encryptInstagramToken(longToken.access_token);
     const now = Date.now();
     const expiresAt = now + Number(longToken.expires_in) * 1000;
@@ -85,6 +97,11 @@ export async function GET(request: Request) {
       "INSERT INTO instagram_accounts (id, owner_id, brand, instagram_user_id, username, encrypted_token, token_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner_id, brand) DO UPDATE SET instagram_user_id = excluded.instagram_user_id, username = excluded.username, encrypted_token = excluded.encrypted_token, token_expires_at = excluded.token_expires_at, updated_at = excluded.updated_at",
     ).bind(crypto.randomUUID(), savedState.owner_id, savedState.brand, instagramUserId, profile.username, encryptedToken, expiresAt, now, now).run();
 
+    if (renewing) {
+      const destination = new URL(metaHomeUrl("renewed"));
+      destination.searchParams.set("ig_username", profile.username);
+      return Response.redirect(destination.toString(), 303);
+    }
     return Response.redirect(metaHomeUrl("connected"), 303);
   } catch (error) {
     console.error("Instagram account connection failed", error instanceof Error ? error.message.slice(0, 240) : "unknown error");

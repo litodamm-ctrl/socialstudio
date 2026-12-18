@@ -208,12 +208,12 @@ export default function MetricsStudio({ brands }: { brands: Brand[] }) {
     {needs.length > 0 && <div className={`${styles.notice} ${styles.warn}`}>
       <CircleAlert size={15} />
       <div>
-        <strong>Falta reconectar para ver alcance y vistas.</strong> Mientras tanto se muestran los me gusta y comentarios.
+        <strong>Falta renovar permisos para ver alcance y vistas.</strong> Mientras tanto se muestran los me gusta y comentarios.
         <div className={styles.reconnect}>
-          {needsIg.map(item => <button key={item.brand} type="button" className="secondary-button" onClick={() => window.location.assign(new URL(`/api/meta/connect?brand=${encodeURIComponent(item.brand)}`, window.location.origin).href)}>Instagram · {item.brand}</button>)}
+          {needsIg.map(item => <button key={item.brand} type="button" className="secondary-button" onClick={() => window.location.assign(new URL(`/api/meta/connect?brand=${encodeURIComponent(item.brand)}&renew=1`, window.location.origin).href)}>Instagram · {item.brand}</button>)}
           {needsFb.length > 0 && <button type="button" className="secondary-button" onClick={() => window.location.assign(new URL("/api/meta/facebook/connect", window.location.origin).href)}>Facebook · {needsFb.length === 1 ? needsFb[0].brand : `${needsFb.length} Páginas`}</button>}
         </div>
-        <small>En Instagram entra con la cuenta de esa marca. En Facebook, un solo paso reconecta todas las Páginas.</small>
+        <small>En Instagram entra con la cuenta de esa marca; la cuenta no se desconecta. En Facebook, un solo paso reconecta todas las Páginas.</small>
       </div>
     </div>}
 
