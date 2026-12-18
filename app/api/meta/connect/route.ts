@@ -9,7 +9,10 @@ export async function GET(request: Request) {
     return Response.redirect(metaHomeUrl("missing_app_config"), 303);
   }
 
-  const brand = new URL(request.url).searchParams.get("brand") ?? "";
+  const params = new URL(request.url).searchParams;
+  const brand = params.get("brand") ?? "";
+  // Renovar permisos: misma cuenta, solo se actualiza el acceso (el regreso rechaza otra cuenta).
+  const renew = params.get("renew") === "1";
   try {
     await ensureDefaultBrands(env.DB, ownerId);
     if (!(await isActiveBrand(env.DB, ownerId, brand))) return Response.json({ error: "Elige una marca disponible." }, { status: 400 });
@@ -19,7 +22,7 @@ export async function GET(request: Request) {
 
   try {
     const redirectUri = instagramRedirectUri();
-    const state = randomUrlSafe();
+    const state = `${randomUrlSafe()}${renew ? ".renew" : ""}`;
     const now = Date.now();
     await env.DB.prepare(
       "DELETE FROM instagram_oauth_states WHERE expires_at <= ?",
