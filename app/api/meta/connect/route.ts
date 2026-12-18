@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     authorize.searchParams.set("client_id", env.INSTAGRAM_APP_ID);
     authorize.searchParams.set("redirect_uri", redirectUri);
     authorize.searchParams.set("response_type", "code");
-    authorize.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish");
+    authorize.searchParams.set("scope", "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights");
     authorize.searchParams.set("state", state);
     authorize.searchParams.set("enable_fb_login", "0");
     authorize.searchParams.set("force_authentication", "1");
