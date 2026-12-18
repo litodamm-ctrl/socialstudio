@@ -5,14 +5,15 @@ Social Studio permite conectar una cuenta de TikTok por marca y preparar una fot
 ## Activación
 
 1. En https://developers.tiktok.com registra una app con Login Kit para web y Content Posting API / Direct Post. Solicita `user.info.basic` y `video.publish`.
-   En la información básica de la app usa estas páginas públicas: Política de privacidad `https://socialstudioig.netlify.app/privacidad` y Términos `https://socialstudioig.netlify.app/terminos`.
-2. Registra exactamente el callback `https://socialstudioig.netlify.app/api/tiktok/callback`.
+   TikTok exige un dominio propio (no un subdominio de netlify.app). Social Studio usa `https://socialstudio.bahiainmobiliaria.casa`, que sirve la misma app. En la información básica de la app usa: web `https://socialstudio.bahiainmobiliaria.casa/`, Política de privacidad `https://socialstudio.bahiainmobiliaria.casa/privacidad` y Términos `https://socialstudio.bahiainmobiliaria.casa/terminos`.
+2. Registra exactamente el callback `https://socialstudio.bahiainmobiliaria.casa/api/tiktok/callback` (en Production y en cada Sandbox).
 3. En Netlify, variables de entorno con alcance Functions y contexto Production:
    - `TIKTOK_CLIENT_KEY`: Client key de la app.
    - `TIKTOK_CLIENT_SECRET`: Client secret, secreto del servidor.
-   - `SITE_ORIGIN`: `https://socialstudioig.netlify.app` (ya utilizado por Social Studio).
+   - `SITE_ORIGIN`: `https://socialstudioig.netlify.app` (ya utilizado por Social Studio para las demás integraciones).
+   - `TIKTOK_ORIGIN`: `https://socialstudio.bahiainmobiliaria.casa`. Solo TikTok usa este dominio (callback y descarga de fotos y videos). Si falta, se usa `SITE_ORIGIN`.
    - `INSTAGRAM_TOKEN_ENCRYPTION_KEY`: clave AES existente; también protege los tokens de TikTok. No cambiarla para activar esta integración.
-4. Verifica la propiedad del dominio/prefijo de descarga en Manage URL properties de TikTok. Las imágenes se entregan directamente desde `https://socialstudioig.netlify.app/api/tiktok/media/`, sin redirección a R2.
+4. Verifica la propiedad del dominio/prefijo de descarga en Manage URL properties de TikTok. Las fotos y los videos se entregan directamente desde `TIKTOK_ORIGIN` + `/api/tiktok/media/`, sin redirección a R2. El dominio `socialstudio.bahiainmobiliaria.casa` está verificado con un registro TXT en Netlify DNS.
    TikTok da un archivo `tiktok…txt` distinto para Production y para cada Sandbox. Configura `TIKTOK_VERIFICATION_FILE` con sus nombres exactos separados por comas; el contenido (`tiktok-developers-site-verification=…`) se deriva del nombre. `TIKTOK_VERIFICATION_CONTENT` solo se usa si hay un único archivo. Después del despliegue, el archivo estará disponible públicamente solo en esa ruta. Estas variables no son Client Secret.
 5. Solo después de completar la verificación oficial, establece `TIKTOK_MEDIA_DOMAIN_VERIFIED=true` y vuelve a desplegar.
 6. El modo de pruebas está activo por defecto: cuenta TikTok privada y privacidad “Solo yo”. Solo cuando TikTok apruebe la auditoría Direct Post se establece `TIKTOK_DIRECT_POST_APPROVED=true`. No usar la variable para eludir la revisión del proveedor.

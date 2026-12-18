@@ -1,7 +1,9 @@
 import {env} from '@/lib/runtime';
 import {encryptInstagramToken,decryptInstagramToken} from '@/lib/meta';
 import type {TikTokCreator} from './tiktok-policy';
-export const tiktokOrigin=()=>new URL(process.env.SITE_ORIGIN||'https://socialstudioig.netlify.app').origin;
+// TikTok exige que la web, el callback y las descargas estén en un dominio propio verificado.
+// TIKTOK_ORIGIN permite usarlo solo para TikTok sin mover las demás integraciones (SITE_ORIGIN).
+export const tiktokOrigin=()=>new URL(process.env.TIKTOK_ORIGIN||process.env.SITE_ORIGIN||'https://socialstudioig.netlify.app').origin;
 export const tiktokCallback=()=>`${tiktokOrigin()}/api/tiktok/callback`;
 export const tiktokAudited=()=>process.env.TIKTOK_DIRECT_POST_APPROVED==='true';
 export function tiktokMissing() {return ['TIKTOK_CLIENT_KEY','TIKTOK_CLIENT_SECRET','INSTAGRAM_TOKEN_ENCRYPTION_KEY','SITE_ORIGIN'].filter(key=>!process.env[key]);}
