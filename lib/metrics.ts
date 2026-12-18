@@ -51,7 +51,7 @@ const TIME_BUDGET_MS = 12 * 60_000;
 /** Decide si una pieza necesita volver a consultarse: lo reciente cambia rápido, lo viejo casi nada. */
 export function metricsDue(publishedAt: string, fetchedAt: number | null | undefined, now: number, manual = false, failed = false) {
   if (!fetchedAt) return true;
-  // Lo que falló se reintenta al pedirlo a mano, sin esperar al ciclo normal.
+  // Lo que falló o esperaba un permiso se reintenta al pedirlo a mano, sin esperar al ciclo normal.
   if (failed && manual && now - fetchedAt >= 10 * 60_000) return true;
   const published = Date.parse(publishedAt);
   const age = Number.isFinite(published) ? now - published : Infinity;
@@ -167,19 +167,29 @@ export async function facebookMetrics(item: { externalId: string; pageId: string
     permalink: typeof post.permalink_url === "string" ? post.permalink_url : typeof object.permalink_url === "string" ? `https://www.facebook.com${String(object.permalink_url).replace(/^https?:\/\/[^/]+/, "")}` : typeof object.link === "string" ? object.link : null,
     insights: "basic",
   };
+  const notes: string[] = [];
   if (!post.error) Object.assign(result, { likes: summaryCount(post.reactions), comments: summaryCount(post.comments), shares: toNumber((post.shares as { count?: unknown })?.count) ?? 0 });
-  else if (reel) {
+  else notes.push(`Publicación ${postId}: ${post.error.message ?? "sin respuesta"}`);
+  if (post.error && !reel) {
+    const photo = await graphGet(fetcher, `${objectUrl}?fields=likes.summary(total_count).limit(0),comments.summary(total_count).limit(0)`, token);
+    if (!photo.error) Object.assign(result, { likes: summaryCount(photo.likes), comments: summaryCount(photo.comments) });
+  } else if (post.error && reel) {
     const video = await graphGet(fetcher, `${objectUrl}?fields=likes.summary(total_count).limit(0),comments.summary(total_count).limit(0)`, token);
     if (!video.error) Object.assign(result, { likes: summaryCount(video.likes), comments: summaryCount(video.comments) });
   }
   const insights = await insightsWithFallback(fetcher, `${graph}/${encodeURIComponent(postId)}/insights`, ["post_media_view", "post_total_media_view_unique"], token, "&period=lifetime");
   if (insights.state === "needs_permission") return { ...result, insights: "needs_permission", error: insights.error ?? null };
-  if (insights.state === "ok") Object.assign(result, { views: insights.values.post_media_view ?? null, reach: insights.values.post_total_media_view_unique ?? null, insights: "ok" });
+  const values: Record<string, number> = insights.values;
+  const views = values.post_media_view, reach = values.post_total_media_view_unique;
+  if (insights.state === "ok" && (views !== undefined || reach !== undefined)) Object.assign(result, { views: views ?? null, reach: reach ?? null, insights: "ok" });
+  else notes.push(`Estadísticas: ${insights.error ?? "sin datos"}`);
   if (reel) {
     const plays = await insightsWithFallback(fetcher, `${objectUrl}/video_insights`, ["blue_reels_play_count"], token);
     if (plays.state === "needs_permission") return { ...result, insights: "needs_permission", error: plays.error ?? null };
     if (plays.state === "ok" && plays.values.blue_reels_play_count !== undefined) Object.assign(result, { views: plays.values.blue_reels_play_count, insights: "ok" });
+    else notes.push(`Reproducciones: ${plays.error ?? "sin datos"}`);
   }
+  if (result.insights !== "ok" && notes.length) result.error = notes.join(" · ").slice(0, 300);
   return result;
 }
 
@@ -252,6 +262,13 @@ export function accountInsightsState(states: InsightsState[], fallback: Insights
   return fallback;
 }
 
+/** Último estado guardado de las piezas de una cuenta (sin historias, que no dan estadísticas en Facebook). */
+async function storedInsights(db: D1Database, ownerId: string, channel: MetricChannel, brand: string): Promise<InsightsState | null> {
+  const row = await db.prepare(`SELECT insights FROM metric_items WHERE owner_id = ? AND channel = ? AND brand = ? AND insights IN ('ok', 'needs_permission')
+    ORDER BY fetched_at DESC LIMIT 1`).bind(ownerId, channel, brand).first<{ insights: InsightsState }>();
+  return row?.insights ?? null;
+}
+
 /** Renueva la caché de un dueño. Devuelve un resumen para el registro de la ejecución. */
 export async function refreshMetrics(db: D1Database, ownerId: string, options: { manual?: boolean; fetcher?: Fetcher; now?: number } = {}) {
   const fetcher = options.fetcher ?? fetch;
@@ -275,7 +292,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
   }
   const igSaved: Saved[] = [];
   const igStates = new Map<string, InsightsState[]>();
-  const igDue = (igItems.results ?? []).filter(row => metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error"));
+  const igDue = (igItems.results ?? []).filter(row => metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error" || row.last_insights === "needs_permission"));
   await mapLimit(igDue, 4, async row => {
     const token = igTokens.get(row.brand);
     const values = token ? await instagramMetrics(row.external_id, token, fetcher) : { insights: "error" as const, error: "La cuenta de Instagram de esta marca no está conectada." };
@@ -311,7 +328,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
   }
   const fbSaved: Saved[] = [];
   const fbStates = new Map<string, InsightsState[]>();
-  const fbDue = (fbItems.results ?? []).filter(row => metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error"));
+  const fbDue = (fbItems.results ?? []).filter(row => metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error" || row.last_insights === "needs_permission"));
   await mapLimit(fbDue, 4, async row => {
     const page = pageByBrand.get(row.brand);
     const values = page ? await facebookMetrics({ externalId: row.external_id, pageId: page.pageId, mediaType: row.media_type }, page.token, fetcher)
@@ -326,6 +343,8 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
     if (!access) { accounts.push({ channel: "facebook", brand: page.brand, label: page.page_name, followers: null, insights: "error", error: "No se pudo leer el acceso." }); continue; }
     const profile = await graphGet(fetcher, `https://graph.facebook.com/${graphVersion()}/${encodeURIComponent(page.page_id)}?fields=followers_count,name`, access.token);
     let state = accountInsightsState(fbStates.get(page.brand) ?? [], "basic");
+    // La consulta general de la Página puede pasar sin read_insights; las piezas guardadas dicen la verdad.
+    if (state === "basic") state = await storedInsights(db, ownerId, "facebook", page.brand) ?? "basic";
     if (state === "basic" && !profile.error) {
       const probe = await graphGet(fetcher, `https://graph.facebook.com/${graphVersion()}/${encodeURIComponent(page.page_id)}/insights?metric=page_total_media_view_unique&period=day`, access.token);
       state = !probe.error ? "ok" : classifyGraphError(probe.error) === "permission" ? "needs_permission" : "basic";
@@ -350,7 +369,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
       accounts.push({ channel: "youtube", brand: account.brand, label: account.title, followers: null, insights: "error", error: error instanceof Error ? error.message : "Sin acceso." });
       continue;
     }
-    const due = (ytItems.results ?? []).filter(row => row.account_id === account.id && metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error"));
+    const due = (ytItems.results ?? []).filter(row => row.account_id === account.id && metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error" || row.last_insights === "needs_permission"));
     if (due.length) {
       const stats = await youtubeMetrics(due.map(row => row.external_id), token, fetcher);
       for (const row of due) ytSaved.push({ ...row, ...(stats.get(row.external_id) ?? { insights: "error", error: "Sin respuesta." }), channel: "youtube" });
