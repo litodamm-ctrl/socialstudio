@@ -7,14 +7,14 @@ type Brand={id:string;name:string};
 type Post={id:string;brand:string;caption:string;mediaType:string;mediaUrl:string;scheduledAt:string|null};
 type Account={brand_id:string;nickname:string};
 type Job={id:string;brand_id:string;post_id:string;nickname:string;scheduled_at:string;status:string;error?:string};
-type ApiResponse={error?:string;accounts?:Account[];jobs?:Job[];missing?:string[];audited?:boolean;domainVerified?:boolean;creator?:TikTokCreator};
+type ApiResponse={error?:string;accounts?:Account[];jobs?:Job[];missing?:string[];audited?:boolean;callback?:string;domainVerified?:boolean;creator?:TikTokCreator};
 const labels:Record<string,string>={PUBLIC_TO_EVERYONE:'Todo el mundo',MUTUAL_FOLLOW_FRIENDS:'Amigos',FOLLOWER_OF_CREATOR:'Seguidores',SELF_ONLY:'Solo yo'};
 const statusLabels:Record<string,string>={queued:'Programado',sending:'Enviando a TikTok',processing:'TikTok está procesando',published:'Publicado en TikTok',failed:'Requiere revisión',uncertain:'Comprueba TikTok antes de reenviar',cancelled:'Cancelado'};
 function localDate(value:string) {const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value)).map(v=>[v.type,v.value]));return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;}
 function suggestedDate(value:string|null) {return localDate(value&&Date.parse(value)>Date.now()+60_000?value:new Date(Date.now()+600_000).toISOString());}
 export default function TikTokStudio({brands,posts,initialBrandId,initialPostId}:{brands:Brand[];posts:Post[];initialBrandId?:string;initialPostId?:string}) {
  const [brandId,setBrandId]=useState(initialBrandId||brands.find(b=>!b.id.startsWith('seed-'))?.id||'');
- const [accounts,setAccounts]=useState<Account[]>([]);const [missing,setMissing]=useState<string[]>([]);const [audited,setAudited]=useState(false);const [domainVerified,setDomainVerified]=useState(false);
+ const [accounts,setAccounts]=useState<Account[]>([]);const [missing,setMissing]=useState<string[]>([]);const [audited,setAudited]=useState(false);const [domainVerified,setDomainVerified]=useState(false);const [callback,setCallback]=useState('');
  const [jobs,setJobs]=useState<Job[]>([]);const [postId,setPostId]=useState(initialPostId||'');const [creator,setCreator]=useState<TikTokCreator|null>(null);
  const [title,setTitle]=useState('');const [description,setDescription]=useState('');const [privacy,setPrivacy]=useState('');const [comments,setComments]=useState(false);
  const [duet,setDuet]=useState(false);const [stitch,setStitch]=useState(false);const [commercial,setCommercial]=useState(false);const [ownBrand,setOwnBrand]=useState(false);const [paid,setPaid]=useState(false);const [consent,setConsent]=useState(false);const [aigc,setAigc]=useState(false);
@@ -25,7 +25,7 @@ export default function TikTokStudio({brands,posts,initialBrandId,initialPostId}
   const responses=await Promise.all([fetch('/api/tiktok/accounts',{cache:'no-store'}),fetch('/api/tiktok/jobs',{cache:'no-store'})]);
   const [a,j]=await Promise.all(responses.map(async r=>await r.json() as ApiResponse));
   if(!responses[0].ok||!responses[1].ok)throw new Error(a.error||j.error||'No se pudo consultar TikTok.');
-  setAccounts(a.accounts||[]);setMissing(a.missing||[]);setAudited(Boolean(a.audited));setDomainVerified(Boolean(a.domainVerified));setJobs(j.jobs||[]);setLoaded(true);
+  setAccounts(a.accounts||[]);setMissing(a.missing||[]);setAudited(Boolean(a.audited));setDomainVerified(Boolean(a.domainVerified));setCallback(a.callback||'');setJobs(j.jobs||[]);setLoaded(true);
  },[]);
  useEffect(()=>{const task=window.setTimeout(()=>{void reload().catch(e=>setMessage(e.message));const result=new URLSearchParams(window.location.search).get('tiktok');const texts:Record<string,string>={connected:'Cuenta TikTok conectada. Ya puedes preparar una publicación.',missing_config:'Falta configurar la app de TikTok en Netlify.',cancelled:'La conexión fue cancelada.',invalid_state:'La conexión venció. Intenta conectar de nuevo.',connection_error:'TikTok no pudo conectar. Revisa las credenciales, el callback y los permisos.',missing_scope:'Autoriza el permiso video.publish al conectar TikTok.',account_conflict:'Esta cuenta pertenece a otra marca o debes desconectar la cuenta anterior antes de cambiarla.'};if(result)setMessage(texts[result]||'Revisa la conexión TikTok.');},0);return()=>window.clearTimeout(task);},[reload]);
  function choosePost(id:string) {const p=choices.find(item=>item.id===id);setPostId(id);setCreator(null);setPrivacy('');setComments(false);setDuet(false);setStitch(false);setConsent(false);setCommercial(false);setOwnBrand(false);setPaid(false);setAigc(false);setTitle(brand?.name||'');setDescription(p?.caption||'');setDate(suggestedDate(p?.scheduledAt??null));}
@@ -44,7 +44,7 @@ export default function TikTokStudio({brands,posts,initialBrandId,initialPostId}
   <p className={styles.hint}>Publica fotos del feed y reels en la cuenta TikTok de cada marca. Revisa cada pieza y elige su privacidad antes de programarla.</p>
   <label>Marca<select value={brandId} disabled={busy} onChange={e=>{setBrandId(e.target.value);setPostId('');setCreator(null);setPrivacy('');setConsent(false);setMessage('');}}>{brands.filter(b=>!b.id.startsWith('seed-')).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
   <div className={styles.box}><h3>{account?`Conectada: ${account.nickname}`:'Conectar TikTok'}</h3>
-   {missing.length>0&&<p className={styles.error}>Configuración pendiente: {missing.join(', ')}. Registra el callback <code>https://socialstudioig.netlify.app/api/tiktok/callback</code> en Login Kit y habilita Content Posting API.</p>}
+   {missing.length>0&&<p className={styles.error}>Configuración pendiente: {missing.join(', ')}. Registra el callback <code>{callback||'/api/tiktok/callback'}</code> en Login Kit y habilita Content Posting API.</p>}
    {account?<button type="button" className="secondary-button" disabled={busy} onClick={()=>void disconnect()}>Desconectar TikTok</button>:<button type="button" className="primary-button" disabled={!loaded||busy||missing.length>0||!brand} onClick={()=>window.location.assign(new URL(`/api/tiktok/connect?brandId=${encodeURIComponent(brandId)}`,window.location.origin).href)}>Conectar TikTok de {brand?.name}</button>}
    {!audited&&<p className={styles.hint}>Publicación pública pendiente de aprobación de TikTok. Antes de la auditoría solo se permite “Solo yo” con una cuenta privada.</p>}
    {!domainVerified&&<p className={styles.hint}>Falta verificar en TikTok for Developers el dominio desde el que se descargan las fotos.</p>}

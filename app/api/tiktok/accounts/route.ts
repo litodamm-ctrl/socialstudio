@@ -1,8 +1,8 @@
-import {tiktokDb,tiktokMissing,tiktokAudited,tiktokAccount} from '@/lib/tiktok';
+import {tiktokDb,tiktokMissing,tiktokAudited,tiktokAccount,tiktokCallback} from '@/lib/tiktok';
 import {decryptInstagramToken} from '@/lib/meta';
 export async function GET(request:Request) {
  const owner=request.headers.get('oai-authenticated-user-id');if(!owner)return Response.json({error:'Inicia sesión.'},{status:401});
- try{const db=await tiktokDb();const rows=await db.prepare('SELECT brand_id,nickname FROM tiktok_accounts WHERE owner_id=? AND active=1').bind(owner).all();return Response.json({accounts:rows.results??[],missing:tiktokMissing(),audited:tiktokAudited(),domainVerified:process.env.TIKTOK_MEDIA_DOMAIN_VERIFIED==='true'});}catch{return Response.json({error:'No se pudo consultar TikTok.'},{status:503});}
+ try{const db=await tiktokDb();const rows=await db.prepare('SELECT brand_id,nickname FROM tiktok_accounts WHERE owner_id=? AND active=1').bind(owner).all();return Response.json({accounts:rows.results??[],missing:tiktokMissing(),audited:tiktokAudited(),callback:tiktokCallback(),domainVerified:process.env.TIKTOK_MEDIA_DOMAIN_VERIFIED==='true'});}catch{return Response.json({error:'No se pudo consultar TikTok.'},{status:503});}
 }
 export async function DELETE(request:Request) {
  const owner=request.headers.get('oai-authenticated-user-id');if(!owner)return Response.json({error:'Inicia sesión.'},{status:401});
