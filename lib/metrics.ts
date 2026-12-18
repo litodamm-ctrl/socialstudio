@@ -49,8 +49,10 @@ export const METRICS_LEASE_MS = 14 * 60_000;
 const TIME_BUDGET_MS = 12 * 60_000;
 
 /** Decide si una pieza necesita volver a consultarse: lo reciente cambia rápido, lo viejo casi nada. */
-export function metricsDue(publishedAt: string, fetchedAt: number | null | undefined, now: number, manual = false) {
+export function metricsDue(publishedAt: string, fetchedAt: number | null | undefined, now: number, manual = false, failed = false) {
   if (!fetchedAt) return true;
+  // Lo que falló se reintenta al pedirlo a mano, sin esperar al ciclo normal.
+  if (failed && manual && now - fetchedAt >= 10 * 60_000) return true;
   const published = Date.parse(publishedAt);
   const age = Number.isFinite(published) ? now - published : Infinity;
   const since = now - fetchedAt;
@@ -79,10 +81,12 @@ export function parseInsights(body: unknown) {
 }
 
 /** El error de Meta dice si falta un permiso, si la métrica no existe o si el acceso venció. */
-export function classifyGraphError(error: GraphError | undefined): "permission" | "invalid_metric" | "token" | "other" {
+export function classifyGraphError(error: GraphError | undefined): "permission" | "invalid_metric" | "token" | "missing" | "other" {
   if (!error) return "other";
   const message = String(error.message ?? "").toLowerCase();
   if (error.code === 190 || message.includes("access token")) return "token";
+  // Historias vencidas y publicaciones borradas: Meta responde que el objeto "no existe".
+  if (error.code === 100 && (error.error_subcode === 33 || message.includes("does not exist"))) return "missing";
   if (error.code === 10 || error.code === 200 || (error.code ?? 0) >= 200 && (error.code ?? 0) < 300 || message.includes("permission")) return "permission";
   if (error.code === 100 && (message.includes("metric") || message.includes("nonexisting field") || message.includes("tried accessing"))) return "invalid_metric";
   return "other";
@@ -130,7 +134,9 @@ function graphVersion() { return env.META_GRAPH_VERSION || "v26.0"; }
 export async function instagramMetrics(mediaId: string, token: string, fetcher: Fetcher = fetch): Promise<MetricValues> {
   const root = `https://graph.instagram.com/${graphVersion()}/${encodeURIComponent(mediaId)}`;
   const base = await graphGet(fetcher, `${root}?fields=like_count,comments_count,permalink,media_product_type`, token);
-  if (base.error) return { insights: "error", error: base.error.message ?? "Instagram no respondió." };
+  if (base.error) return classifyGraphError(base.error) === "missing"
+    ? { insights: "unavailable", error: "La publicación ya no está disponible en Instagram." }
+    : { insights: "error", error: base.error.message ?? "Instagram no respondió." };
   const story = base.media_product_type === "STORY";
   const result: MetricValues = {
     permalink: typeof base.permalink === "string" ? base.permalink : null,
@@ -139,7 +145,7 @@ export async function instagramMetrics(mediaId: string, token: string, fetcher: 
   const insights = await insightsWithFallback(fetcher, `${root}/insights`, story ? ["reach", "views", "shares"] : ["reach", "views", "saved", "shares"], token);
   if (insights.state === "ok") {
     Object.assign(result, { views: insights.values.views ?? null, reach: insights.values.reach ?? null, saves: insights.values.saved ?? null, shares: insights.values.shares ?? null, insights: "ok" });
-  } else if (insights.state === "needs_permission") result.insights = "needs_permission";
+  } else if (insights.state === "needs_permission") Object.assign(result, { insights: "needs_permission", error: insights.error ?? null });
   else if (story) result.insights = "unavailable";
   return result;
 }
@@ -152,7 +158,9 @@ export async function facebookMetrics(item: { externalId: string; pageId: string
   const objectUrl = `${graph}/${encodeURIComponent(item.externalId)}`;
   let object = await graphGet(fetcher, `${objectUrl}?fields=${reel ? "permalink_url,post_id" : "page_story_id,link"}`, token);
   if (object.error && classifyGraphError(object.error) === "invalid_metric") object = await graphGet(fetcher, `${objectUrl}?fields=${reel ? "permalink_url" : "link"}`, token);
-  if (object.error) return { insights: "error", error: object.error.message ?? "Facebook no respondió." };
+  if (object.error) return classifyGraphError(object.error) === "missing"
+    ? { insights: "unavailable", error: "La publicación ya no está disponible en Facebook." }
+    : { insights: "error", error: object.error.message ?? "Facebook no respondió." };
   const postId = String((reel ? object.post_id : object.page_story_id) || `${item.pageId}_${item.externalId}`);
   const post = await graphGet(fetcher, `${graph}/${encodeURIComponent(postId)}?fields=permalink_url,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)`, token);
   const result: MetricValues = {
@@ -165,11 +173,11 @@ export async function facebookMetrics(item: { externalId: string; pageId: string
     if (!video.error) Object.assign(result, { likes: summaryCount(video.likes), comments: summaryCount(video.comments) });
   }
   const insights = await insightsWithFallback(fetcher, `${graph}/${encodeURIComponent(postId)}/insights`, ["post_media_view", "post_total_media_view_unique"], token, "&period=lifetime");
-  if (insights.state === "needs_permission") return { ...result, insights: "needs_permission" };
+  if (insights.state === "needs_permission") return { ...result, insights: "needs_permission", error: insights.error ?? null };
   if (insights.state === "ok") Object.assign(result, { views: insights.values.post_media_view ?? null, reach: insights.values.post_total_media_view_unique ?? null, insights: "ok" });
   if (reel) {
     const plays = await insightsWithFallback(fetcher, `${objectUrl}/video_insights`, ["blue_reels_play_count"], token);
-    if (plays.state === "needs_permission") return { ...result, insights: "needs_permission" };
+    if (plays.state === "needs_permission") return { ...result, insights: "needs_permission", error: plays.error ?? null };
     if (plays.state === "ok" && plays.values.blue_reels_play_count !== undefined) Object.assign(result, { views: plays.values.blue_reels_play_count, insights: "ok" });
   }
   return result;
@@ -204,7 +212,7 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
-type ItemRow = { post_id: string; external_id: string; brand: string; media_type: string; published_at: string; fetched_at: number | null };
+type ItemRow = { post_id: string; external_id: string; brand: string; media_type: string; published_at: string; fetched_at: number | null; last_insights?: string | null };
 type Saved = ItemRow & MetricValues & { channel: MetricChannel };
 
 const ITEM_UPSERT = `INSERT INTO metric_items (owner_id, channel, external_id, post_id, brand, media_type, published_at, permalink, views, reach, likes, comments, shares, saves, insights, error, fetched_at)
@@ -255,7 +263,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
   const accounts: AccountRow[] = [];
 
   // Instagram
-  const igItems = await db.prepare(`SELECT j.post_id, j.published_media_id AS external_id, p.brand, p.media_type, COALESCE(p.scheduled_at, '') AS published_at, m.fetched_at
+  const igItems = await db.prepare(`SELECT j.post_id, j.published_media_id AS external_id, p.brand, p.media_type, COALESCE(p.scheduled_at, '') AS published_at, m.fetched_at, m.insights AS last_insights
     FROM instagram_publish_jobs j JOIN posts p ON p.id = j.post_id
     LEFT JOIN metric_items m ON m.owner_id = p.owner_id AND m.channel = 'instagram' AND m.external_id = j.published_media_id
     WHERE p.owner_id = ? AND j.status = 'published' AND j.published_media_id IS NOT NULL AND p.scheduled_at >= ?`)
@@ -267,7 +275,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
   }
   const igSaved: Saved[] = [];
   const igStates = new Map<string, InsightsState[]>();
-  const igDue = (igItems.results ?? []).filter(row => metricsDue(row.published_at, row.fetched_at, now, options.manual));
+  const igDue = (igItems.results ?? []).filter(row => metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error"));
   await mapLimit(igDue, 4, async row => {
     const token = igTokens.get(row.brand);
     const values = token ? await instagramMetrics(row.external_id, token, fetcher) : { insights: "error" as const, error: "La cuenta de Instagram de esta marca no está conectada." };
@@ -291,7 +299,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
   }
 
   // Facebook
-  const fbItems = await db.prepare(`SELECT j.post_id, j.facebook_media_id AS external_id, p.brand, p.media_type, COALESCE(p.scheduled_at, '') AS published_at, m.fetched_at
+  const fbItems = await db.prepare(`SELECT j.post_id, j.facebook_media_id AS external_id, p.brand, p.media_type, COALESCE(p.scheduled_at, '') AS published_at, m.fetched_at, m.insights AS last_insights
     FROM instagram_publish_jobs j JOIN posts p ON p.id = j.post_id
     LEFT JOIN metric_items m ON m.owner_id = p.owner_id AND m.channel = 'facebook' AND m.external_id = j.facebook_media_id
     WHERE p.owner_id = ? AND j.facebook_status = 'published' AND j.facebook_media_id IS NOT NULL AND p.scheduled_at >= ?`)
@@ -303,7 +311,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
   }
   const fbSaved: Saved[] = [];
   const fbStates = new Map<string, InsightsState[]>();
-  const fbDue = (fbItems.results ?? []).filter(row => metricsDue(row.published_at, row.fetched_at, now, options.manual));
+  const fbDue = (fbItems.results ?? []).filter(row => metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error"));
   await mapLimit(fbDue, 4, async row => {
     const page = pageByBrand.get(row.brand);
     const values = page ? await facebookMetrics({ externalId: row.external_id, pageId: page.pageId, mediaType: row.media_type }, page.token, fetcher)
@@ -327,7 +335,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
   }
 
   // YouTube
-  const ytItems = await db.prepare(`SELECT y.post_id, y.video_id AS external_id, b.name AS brand, p.media_type, y.scheduled_at AS published_at, y.account_id, m.fetched_at
+  const ytItems = await db.prepare(`SELECT y.post_id, y.video_id AS external_id, b.name AS brand, p.media_type, y.scheduled_at AS published_at, y.account_id, m.fetched_at, m.insights AS last_insights
     FROM youtube_jobs y JOIN brand_registry b ON b.id = y.brand_id AND b.owner_id = y.owner_id JOIN posts p ON p.id = y.post_id
     LEFT JOIN metric_items m ON m.owner_id = y.owner_id AND m.channel = 'youtube' AND m.external_id = y.video_id
     WHERE y.owner_id = ? AND y.status = 'published' AND y.video_id IS NOT NULL AND y.scheduled_at >= ?`)
@@ -342,7 +350,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
       accounts.push({ channel: "youtube", brand: account.brand, label: account.title, followers: null, insights: "error", error: error instanceof Error ? error.message : "Sin acceso." });
       continue;
     }
-    const due = (ytItems.results ?? []).filter(row => row.account_id === account.id && metricsDue(row.published_at, row.fetched_at, now, options.manual));
+    const due = (ytItems.results ?? []).filter(row => row.account_id === account.id && metricsDue(row.published_at, row.fetched_at, now, options.manual, row.last_insights === "error"));
     if (due.length) {
       const stats = await youtubeMetrics(due.map(row => row.external_id), token, fetcher);
       for (const row of due) ytSaved.push({ ...row, ...(stats.get(row.external_id) ?? { insights: "error", error: "Sin respuesta." }), channel: "youtube" });
@@ -356,7 +364,7 @@ export async function refreshMetrics(db: D1Database, ownerId: string, options: {
   summary.youtube = ytSaved.length;
 
   // TikTok: se cuentan las publicaciones; las estadísticas esperan el permiso video.list.
-  const ttItems = await db.prepare(`SELECT t.post_id, COALESCE(t.publish_id, t.id) AS external_id, b.name AS brand, p.media_type, t.scheduled_at AS published_at, m.fetched_at
+  const ttItems = await db.prepare(`SELECT t.post_id, COALESCE(t.publish_id, t.id) AS external_id, b.name AS brand, p.media_type, t.scheduled_at AS published_at, m.fetched_at, m.insights AS last_insights
     FROM tiktok_jobs t JOIN brand_registry b ON b.id = t.brand_id AND b.owner_id = t.owner_id JOIN posts p ON p.id = t.post_id
     LEFT JOIN metric_items m ON m.owner_id = t.owner_id AND m.channel = 'tiktok' AND m.external_id = COALESCE(t.publish_id, t.id)
     WHERE t.owner_id = ? AND t.status = 'published' AND t.scheduled_at >= ?`).bind(ownerId, since).all<ItemRow>();
