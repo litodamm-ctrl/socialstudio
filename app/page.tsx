@@ -5,6 +5,7 @@ import SeoStudio from "@/components/seo-studio";
 import SupervisorStudio from "@/components/supervisor-studio";
 import LibraryStudio from "@/components/library-studio";
 import YouTubeStudio from "@/components/youtube-studio";
+import MetricsStudio from "@/components/metrics-studio";
 import InstallApp from "@/components/install-app";
 import { isManglar, MANGLAR_ESSENCE } from "@/lib/manglar-preset";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,6 +23,7 @@ import { prepareDriveConnection } from "@/lib/drive-connect-client";
 import { ASSET_ACCEPT, uploadBrandAsset } from "@/lib/brand-asset-upload";
 import { DNEYLA_ESSENCE, DNEYLA_WEBSITE, isDneyla } from "@/lib/brand-presets";
 import {
+  BarChart3,
   Bot,
   Camera,
   CalendarDays,
@@ -124,11 +126,12 @@ const navItems = [
   { label: "Publicaciones", icon: Layers3 },
   { label: "Biblioteca", icon: LayoutGrid },
   { label: "YouTube Shorts", icon: Clapperboard },
+  { label: "Métricas", icon: BarChart3 },
   { label: "SEO y Google", icon: Globe },
   { label: "Jefe de agentes", icon: Bot },
 ];
-const SECTION_BY_LABEL: Record<string, string> = { "Calendario": "calendar", "Biblioteca": "library", "YouTube Shorts": "youtube", "SEO y Google": "seo", "Jefe de agentes": "supervisor" };
-const SECTION_TITLES: Record<string, string> = { calendar: "Calendario", library: "Biblioteca", youtube: "YouTube Shorts", seo: "SEO y Google", supervisor: "Jefe de agentes" };
+const SECTION_BY_LABEL: Record<string, string> = { "Calendario": "calendar", "Biblioteca": "library", "YouTube Shorts": "youtube", "Métricas": "metrics", "SEO y Google": "seo", "Jefe de agentes": "supervisor" };
+const SECTION_TITLES: Record<string, string> = { calendar: "Calendario", library: "Biblioteca", youtube: "YouTube Shorts", metrics: "Métricas", seo: "SEO y Google", supervisor: "Jefe de agentes" };
 
 function brandFor(name: string, availableBrands: Array<{ name: string; color: string; initials: string; handle: string }>) {
   return availableBrands.find((brand) => brand.name === name) ?? availableBrands[0] ?? { name, color: "#557b66", initials: "?", handle: "" };
@@ -918,7 +921,7 @@ export default function Home() {
         </header>
 
         <div className="content-wrap">
-          {section === "seo" ? <SeoStudio manageBrands={() => void openBrandManager()} /> : section === "supervisor" ? <SupervisorStudio /> : section === "library" ? <LibraryStudio brands={brands} notify={notifyBriefly} compose={composeWithMedia} /> : section === "youtube" ? <YouTubeStudio brands={brands} posts={posts} /> : <>
+          {section === "seo" ? <SeoStudio manageBrands={() => void openBrandManager()} /> : section === "supervisor" ? <SupervisorStudio /> : section === "library" ? <LibraryStudio brands={brands} notify={notifyBriefly} compose={composeWithMedia} /> : section === "youtube" ? <YouTubeStudio brands={brands} posts={posts} /> : section === "metrics" ? <MetricsStudio brands={brands} /> : <>
           <div className="page-heading">
             <div><div className="eyebrow"><span className="eyebrow-line" /> PLANIFICACIÓN DE CONTENIDO</div><h1>Calendario</h1><p>Organiza lo que vas a compartir en Instagram.</p></div>
             <button className="primary-button" onClick={openComposer}><CirclePlus size={18} /> Crear publicación</button>

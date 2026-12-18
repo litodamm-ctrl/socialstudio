@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     authorize.searchParams.set("response_type", "code");
     // Las apps de tipo empresa usan una configuración de "Facebook Login for Business" en lugar de la lista de permisos.
     if (credentials.configId) authorize.searchParams.set("config_id", credentials.configId);
-    else authorize.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_manage_posts,business_management,instagram_basic");
+    else authorize.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,business_management,instagram_basic");
     authorize.searchParams.set("state", state);
     return Response.redirect(authorize.toString(), 302);
   } catch (error) {
