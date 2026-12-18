@@ -162,21 +162,18 @@ export async function facebookMetrics(item: { externalId: string; pageId: string
     ? { insights: "unavailable", error: "La publicación ya no está disponible en Facebook." }
     : { insights: "error", error: object.error.message ?? "Facebook no respondió." };
   const postId = String((reel ? object.post_id : object.page_story_id) || `${item.pageId}_${item.externalId}`);
-  const post = await graphGet(fetcher, `${graph}/${encodeURIComponent(postId)}?fields=permalink_url,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)`, token);
+  // Reacciones y comentarios se leen de la foto o el video: la publicación de la Página pide además pages_read_user_content.
+  let counts = await graphGet(fetcher, `${objectUrl}?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)`, token);
+  if (counts.error) counts = await graphGet(fetcher, `${objectUrl}?fields=likes.summary(total_count).limit(0),comments.summary(total_count).limit(0)`, token);
+  const post = await graphGet(fetcher, `${graph}/${encodeURIComponent(postId)}?fields=permalink_url,shares`, token);
   const result: MetricValues = {
     permalink: typeof post.permalink_url === "string" ? post.permalink_url : typeof object.permalink_url === "string" ? `https://www.facebook.com${String(object.permalink_url).replace(/^https?:\/\/[^/]+/, "")}` : typeof object.link === "string" ? object.link : null,
     insights: "basic",
   };
   const notes: string[] = [];
-  if (!post.error) Object.assign(result, { likes: summaryCount(post.reactions), comments: summaryCount(post.comments), shares: toNumber((post.shares as { count?: unknown })?.count) ?? 0 });
-  else notes.push(`Publicación ${postId}: ${post.error.message ?? "sin respuesta"}`);
-  if (post.error && !reel) {
-    const photo = await graphGet(fetcher, `${objectUrl}?fields=likes.summary(total_count).limit(0),comments.summary(total_count).limit(0)`, token);
-    if (!photo.error) Object.assign(result, { likes: summaryCount(photo.likes), comments: summaryCount(photo.comments) });
-  } else if (post.error && reel) {
-    const video = await graphGet(fetcher, `${objectUrl}?fields=likes.summary(total_count).limit(0),comments.summary(total_count).limit(0)`, token);
-    if (!video.error) Object.assign(result, { likes: summaryCount(video.likes), comments: summaryCount(video.comments) });
-  }
+  if (!counts.error) Object.assign(result, { likes: summaryCount(counts.reactions ?? counts.likes), comments: summaryCount(counts.comments) });
+  else notes.push(`Reacciones: ${counts.error.message ?? "sin respuesta"}`);
+  if (!post.error) result.shares = toNumber((post.shares as { count?: unknown })?.count) ?? 0;
   const insights = await insightsWithFallback(fetcher, `${graph}/${encodeURIComponent(postId)}/insights`, ["post_media_view", "post_total_media_view_unique"], token, "&period=lifetime");
   if (insights.state === "needs_permission") return { ...result, insights: "needs_permission", error: insights.error ?? null };
   const values: Record<string, number> = insights.values;
